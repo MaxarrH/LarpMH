@@ -261,6 +261,34 @@ fn slow_heap_make(kind: Kind, took: std::time::Duration) {
     }
 }
 
+/// Makes the spare upload heaps ([`spares`]) at the first upload buffer
+/// (the title's loading), once: each is taken whole and given back at once,
+/// so that they stay as the empty heaps kept. Without it the first burst of
+/// streaming in play made them, a 128 MiB make of 20-91 ms each on a
+/// storage worker the title waited on. Nothing with one spare.
+fn prewarm_upload(device: &ID3D12Device) {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let n = spares(Kind::Upload as usize);
+        if n <= 1 {
+            return;
+        }
+        let started = std::time::Instant::now();
+        let taken: Vec<(usize, u64)> =
+            (0..n).filter_map(|_| take(device, Kind::Upload, HEAP).map(|(_, number, at)| (number, at))).collect();
+        let made = taken.len();
+        for (number, at) in taken {
+            put_back(Kind::Upload as usize, number, at, HEAP);
+        }
+        tracing::info!(
+            heaps = made,
+            mb = made as u64 * (HEAP >> 20),
+            ms = format_args!("{:.1}", started.elapsed().as_secs_f64() * 1e3),
+            "heaps: spare upload heaps made ahead (LARP_UPLOAD_HEAP_SPARES)"
+        );
+    });
+}
+
 /// Empty heaps of a kind kept for the next buffers, others released: one,
 /// but for upload heaps `LARP_UPLOAD_HEAP_SPARES` (1-16; unset: 1). The
 /// texture uploads of a streaming burst take 32 MiB arenas from upload
@@ -400,6 +428,9 @@ pub(crate) fn buffer(
     let len = size.max(1).next_multiple_of(STEP);
     if len > MOST {
         return None;
+    }
+    if kind == Kind::Upload {
+        prewarm_upload(device);
     }
     let (heap, number, at) = take(device, kind, len)?;
     let desc = D3D12_RESOURCE_DESC {
