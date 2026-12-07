@@ -69,6 +69,12 @@ pub(crate) struct Pending {
     /// one-time draw unknown to [`Pending::lasting`] can only be lost once
     /// per pipeline, not forever (#335).
     dropped_once: AtomicBool,
+    /// When a budgeted wait first dropped a draw or dispatch with this
+    /// pipeline, as microseconds since [`skip_epoch`] plus one (0: never).
+    /// With `LARP_PIPELINE_SKIP_MS` ([`skip_window`]) the budget keeps
+    /// dropping for that long after the first drop instead of waiting in
+    /// full at the next ask; past it the full wait of #335 applies.
+    first_dropped_us: AtomicU64,
     /// The quad mask variant of this one's pipeline ([`Pending::quad_of`]),
     /// made with its graphics state.
     base: Option<Arc<Pending>>,
@@ -105,6 +111,7 @@ impl Pending {
             #[cfg(feature = "diagnostics")]
             dropped: Mutex::new(None),
             dropped_once: AtomicBool::new(false),
+            first_dropped_us: AtomicU64::new(0),
             base: None,
         }
     }
@@ -126,6 +133,7 @@ impl Pending {
             #[cfg(feature = "diagnostics")]
             dropped: Mutex::new(None),
             dropped_once: AtomicBool::new(false),
+            first_dropped_us: AtomicU64::new(0),
             base: Some(base.clone()),
         }
     }
@@ -645,7 +653,8 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
         match budgeted_wait(
             p.lasting(),
             p.base.is_some(),
-            p.dropped_once.load(Ordering::Relaxed),
+            p.dropped_once.load(Ordering::Relaxed)
+                && !within_skip_window(p.first_dropped_us.load(Ordering::Relaxed), now_skip_us(), skip_window()),
             pipeline_wait_budget(),
             quad_variant_waits(),
         ) {
@@ -662,6 +671,12 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
                     // the next ask waits in full (below), so an unknown
                     // one-time draw can only be lost once, never forever.
                     p.dropped_once.store(true, Ordering::Relaxed);
+                    let _ = p.first_dropped_us.compare_exchange(
+                        0,
+                        now_skip_us(),
+                        Ordering::Relaxed,
+                        Ordering::Relaxed,
+                    );
                 }
             }
             BudgetedWait::DefaultPath => {
@@ -684,6 +699,49 @@ enum BudgetedWait {
     SkipQuadVariant,
     Wait(Duration),
     DefaultPath,
+}
+
+/// Opt-in window (`LARP_PIPELINE_SKIP_MS=<ms>`, with `LARP_PIPELINE_WAIT_MS`)
+/// during which a non-lasting graphics pipeline that a budgeted wait has
+/// already dropped a draw for keeps being dropped for at the budget, rather
+/// than held for in full at its next ask: a world frame then loses the
+/// draws of an object for a few frames while a worker makes its pipeline,
+/// instead of standing still for the whole make (330-510 ms in one run on
+/// an RTX 5080, the driver taking up to 366 ms from a blob). Past the window
+/// the full wait of #335 applies, so no draw is lost for good. Unset or 0:
+/// off, the behaviour before it.
+fn skip_window() -> Option<Duration> {
+    static WINDOW: OnceLock<Option<Duration>> = OnceLock::new();
+    *WINDOW.get_or_init(|| {
+        let window = parse_wait_budget(std::env::var("LARP_PIPELINE_SKIP_MS").ok().as_deref());
+        if let Some(d) = window {
+            tracing::info!(
+                window_ms = d.as_millis() as u64,
+                "pipelines: a draw whose pipeline is being made keeps being dropped at the frame budget for this long                  after its first drop (LARP_PIPELINE_SKIP_MS)"
+            );
+        }
+        window
+    })
+}
+
+/// The start [`Pending::first_dropped_us`] counts from.
+fn skip_epoch() -> Instant {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    *EPOCH.get_or_init(Instant::now)
+}
+
+/// Now as [`Pending::first_dropped_us`] holds it (never 0).
+fn now_skip_us() -> u64 {
+    (skip_epoch().elapsed().as_micros() as u64).saturating_add(1)
+}
+
+/// Whether a pipeline first dropped at `first_us` (0: never) is still in
+/// its skip window at `now_us`.
+fn within_skip_window(first_us: u64, now_us: u64, window: Option<Duration>) -> bool {
+    match window {
+        Some(w) if first_us != 0 => now_us.saturating_sub(first_us) < w.as_micros() as u64,
+        _ => false,
+    }
 }
 
 /// A quad mask variant that is not lasting is never waited for unless
@@ -2778,6 +2836,36 @@ mod tests {
         assert!(drawn_commit_headroom_low(DRAWN_LOW_COMMIT_HEADROOM_BYTES - 1));
         assert!(!drawn_commit_headroom_low(DRAWN_LOW_COMMIT_HEADROOM_BYTES));
         assert!(!drawn_commit_headroom_low(16 << 30));
+    }
+
+    /// The skip window: off when unset, never open for a pipeline never
+    /// dropped, open for its length after the first drop, then closed, so
+    /// the full wait of #335 still comes and no draw is lost for good.
+    #[test]
+    fn skip_window_is_bounded_and_off_by_default() {
+        let w = Some(Duration::from_millis(1000));
+        assert!(!within_skip_window(5, 10, None), "off when unset");
+        assert!(!within_skip_window(0, 10, w), "never dropped: no window");
+        assert!(within_skip_window(1, 1, w));
+        assert!(within_skip_window(1_000, 1_000 + 999_999, w));
+        assert!(!within_skip_window(1_000, 1_000 + 1_000_000, w), "closed at its length");
+        assert!(!within_skip_window(1_000, u64::MAX, w));
+        assert!(within_skip_window(2_000, 1_000, w), "a clock read before the drop is inside");
+        assert_eq!(parse_wait_budget(Some("0")), None);
+        assert_eq!(parse_wait_budget(Some(" 750 ")), Some(Duration::from_millis(750)));
+    }
+
+    /// In its window a dropped pipeline gets the budgeted wait again; past
+    /// it, the default (full) wait, as before the window existed.
+    #[test]
+    fn a_dropped_pipeline_inside_its_window_is_budgeted_again() {
+        let b = Some(Duration::from_millis(8));
+        let w = Some(Duration::from_millis(1000));
+        let dropped_in_window = !within_skip_window(10, 20, w);
+        assert_eq!(budgeted_wait(false, false, dropped_in_window, b, true), BudgetedWait::Wait(Duration::from_millis(8)));
+        let dropped_past = !within_skip_window(10, 10 + 2_000_000, w);
+        assert_eq!(budgeted_wait(false, false, dropped_past, b, true), BudgetedWait::DefaultPath);
+        assert_eq!(budgeted_wait(true, false, dropped_in_window, b, true), BudgetedWait::DefaultPath, "lasting always waits");
     }
 
     #[test]
