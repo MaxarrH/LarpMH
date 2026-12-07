@@ -981,6 +981,69 @@ pub fn landed(into: Destination, ok: bool) {
     if hold.len == 0 {
         return;
     }
+    let mut timing = LandedTiming::start();
+    landed_timed(hold, ok, &mut timing);
+    timing.say();
+}
+
+thread_local! {
+    /// Microseconds this thread spent getting upload memory in [`detile`]
+    /// since the running [`landed`] began.
+    static LANDED_UPLOAD_US: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Where a [`landed`] call's time went: waiting for the handles' lock the
+/// first time, detiling (with getting upload memory, also apart), and the
+/// lock the second time. One that took [`SLOW_LANDED_US`] or more is said
+/// (at most one line every quarter second), so a storage request that runs
+/// long can be told apart from its read and decode.
+struct LandedTiming {
+    start: std::time::Instant,
+    lock1_us: u64,
+    detile_us: u64,
+    lock2_us: u64,
+    bytes: u64,
+}
+
+/// A [`landed`] call this long (µs) or longer is said.
+const SLOW_LANDED_US: u64 = 50_000;
+
+impl LandedTiming {
+    fn start() -> LandedTiming {
+        LANDED_UPLOAD_US.set(0);
+        LandedTiming { start: std::time::Instant::now(), lock1_us: 0, detile_us: 0, lock2_us: 0, bytes: 0 }
+    }
+
+    fn say(&self) {
+        let total_us = self.start.elapsed().as_micros() as u64;
+        if total_us < SLOW_LANDED_US {
+            return;
+        }
+        static LAST_US: AtomicU64 = AtomicU64::new(0);
+        static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        let now_us = EPOCH.get_or_init(std::time::Instant::now).elapsed().as_micros() as u64 + 1;
+        let last = LAST_US.load(Relaxed);
+        if last != 0 && now_us.saturating_sub(last) < 250_000 {
+            return;
+        }
+        if LAST_US.compare_exchange(last, now_us, Relaxed, Relaxed).is_err() {
+            return;
+        }
+        let ms = |us: u64| format!("{:.1}", us as f64 / 1e3);
+        tracing::info!(
+            total_ms = ms(total_us),
+            mips_lock_ms = ms(self.lock1_us),
+            detile_ms = ms(self.detile_us),
+            upload_memory_ms = ms(LANDED_UPLOAD_US.get()),
+            mips_lock_again_ms = ms(self.lock2_us),
+            kb = self.bytes / 1024,
+            "mips: a storage read's landing took long"
+        );
+    }
+}
+
+/// [`landed`], timed into `timing`.
+fn landed_timed(hold: Hold, ok: bool, timing: &mut LandedTiming) {
     // The buffer, once all its bytes have landed, with what its change
     // needs for the detiling (or, a read for the check, the found texture).
     enum Work {
@@ -988,7 +1051,9 @@ pub fn landed(into: Destination, ok: bool) {
         Check(Box<Check>, Image),
     }
     type Image = Option<(Option<larp_formats::texture::Layout>, u32)>;
+    let locking = std::time::Instant::now();
     let complete = with_mips(|m| {
+        timing.lock1_us = locking.elapsed().as_micros() as u64;
         // The hold keeps the memory, so no other buffer starts at its
         // address: the entry there, if any, is the hold's buffer. None: every
         // byte of it had landed before, all this request's among them.
@@ -1071,6 +1136,8 @@ pub fn landed(into: Destination, ok: bool) {
     };
     // SAFETY: every byte of it has landed.
     let bytes = unsafe { b.memory.bytes() };
+    timing.bytes = bytes.len() as u64;
+    let detiling = std::time::Instant::now();
     let (id, d, shape, new, origin) = match work {
         Work::Check(check, image) => {
             let image = shifted_image(image);
@@ -1085,6 +1152,7 @@ pub fn landed(into: Destination, ok: bool) {
             (id, d, shape, new, origin)
         }
     };
+    timing.detile_us = detiling.elapsed().as_micros() as u64;
     if d.misplaced {
         let (offset, size) = (b.offset, b.memory.len);
         premise(PLACE, || {
@@ -1107,7 +1175,9 @@ pub fn landed(into: Destination, ok: bool) {
     // to its memory with it, which the memory outlives while a request still
     // holds it.
     drop(b);
+    let locking = std::time::Instant::now();
     with_mips(|m| {
+        timing.lock2_us = locking.elapsed().as_micros() as u64;
         let Ok(r) = record_in(&mut m.slots, handle) else { return };
         // Queued under the handles' lock, before a completion it allows.
         if let Some(upload) = d.upload {
@@ -1333,7 +1403,10 @@ fn detile(
     if parts.is_empty() {
         return d;
     }
-    let Some((buffer, at, data)) = crate::texevents::upload_memory(total) else {
+    let upload_started = std::time::Instant::now();
+    let upload = crate::texevents::upload_memory(total);
+    LANDED_UPLOAD_US.set(LANDED_UPLOAD_US.get() + upload_started.elapsed().as_micros() as u64);
+    let Some((buffer, at, data)) = upload else {
         add(NO_UPLOAD, 1);
         return d;
     };
