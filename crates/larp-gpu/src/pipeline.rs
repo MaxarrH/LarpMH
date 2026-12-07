@@ -608,6 +608,12 @@ pub(crate) fn making() -> u64 {
     make::waiting()
 }
 
+/// Milliseconds draws and dispatches have waited for their pipelines
+/// since the start (for lines that tell a hitch's cause).
+pub(crate) fn blocked_ms() -> f64 {
+    make::blocked_ms()
+}
+
 /// Host pipelines, for the performance panel: made (compiled by the
 /// driver) and loaded from the library since the start; being made now (our
 /// translation and the driver's compile), and queued and not made yet.

@@ -2268,6 +2268,50 @@ fn card_memory_line([own, shared]: [[u64; 4]; 2]) -> String {
     )
 }
 
+/// A gap between two presents at least this long is said on its own line,
+/// with its time, so a hitch can be matched with what else the log says
+/// then (the five-second lines only give each window's longest).
+const LONG_PRESENT_GAP_US: u32 = 100_000;
+
+/// Says a long gap between presents ([`LONG_PRESENT_GAP_US`]): the first 64,
+/// then at each power of two, so a run of loading screens cannot flood the
+/// log. Counted gaps only cost a compare in every other frame.
+fn long_present_gap(gap_us: u32) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    if !should_say_long_gap(gap_us) {
+        return;
+    }
+    static SAID: AtomicU64 = AtomicU64::new(0);
+    let nth = SAID.fetch_add(1, Ordering::Relaxed) + 1;
+    if nth <= 64 || nth.is_power_of_two() {
+        tracing::info!(
+            ms = format_args!("{:.1}", f64::from(gap_us) / 1000.0),
+            nth,
+            pipelines_blocked_ms_total = format_args!("{:.1}", crate::pipeline::blocked_ms()),
+            "present: a long gap between two presents"
+        );
+    }
+}
+
+/// Whether a gap between presents is long enough to be said.
+fn should_say_long_gap(gap_us: u32) -> bool {
+    gap_us >= LONG_PRESENT_GAP_US
+}
+
+#[cfg(test)]
+mod long_present_gap_tests {
+    use super::should_say_long_gap;
+
+    /// A frame of 30 fps, or two, is not a hitch; a tenth of a second is.
+    #[test]
+    fn only_gaps_of_a_tenth_of_a_second_or_more_are_said() {
+        assert!(!should_say_long_gap(33_333));
+        assert!(!should_say_long_gap(99_999));
+        assert!(should_say_long_gap(100_000));
+        assert!(should_say_long_gap(u32::MAX));
+    }
+}
+
 /// The frame line's words for the card's busy share ([`card_clock_line`]).
 fn busy_text(busy: Option<f64>) -> String {
     match busy {
@@ -14853,7 +14897,9 @@ impl Meter {
     /// to be tested without depending on how long the test machine takes.
     fn frame_at(&mut self, hwnd: HWND, now: std::time::Instant) {
         if let Some(before) = self.presented.replace(now) {
-            self.intervals.push((now - before).as_micros().min(u128::from(u32::MAX)) as u32);
+            let gap_us = (now - before).as_micros().min(u128::from(u32::MAX)) as u32;
+            self.intervals.push(gap_us);
+            long_present_gap(gap_us);
         }
         #[cfg(feature = "diagnostics")]
         tracing::trace!(target: "larp_gpu::frame", token = crate::frame::current(), "present: counted");

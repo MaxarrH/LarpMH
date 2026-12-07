@@ -43,26 +43,99 @@ pub(super) use on::*;
 #[cfg(not(feature = "diagnostics"))]
 pub(super) use off::*;
 
+/// Release builds: no counts, only the slow ones. A request that took at
+/// least [`SLOW_US`] (in the queue, or run by its worker including its mip
+/// landing) and a status entry written that long after the title's Submit
+/// are each said on a line with its time, so a frame hitch can be matched
+/// with storage (the first 64 of each, then at each power of two).
 #[cfg(not(feature = "diagnostics"))]
 mod off {
+    use std::cell::Cell;
+    use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    use std::time::Instant;
+
+    use super::super::{BCPACK, MEMORY_SOURCE, ZLIB};
     use super::{Phase, Served};
 
-    /// When a request or status entry was submitted (nothing kept).
+    /// When a request or status entry was submitted.
     #[derive(Clone, Copy)]
-    pub(crate) struct Stamp;
+    pub(crate) struct Stamp(Instant);
 
     impl Stamp {
         pub(crate) fn now() -> Stamp {
-            Stamp
+            Stamp(Instant::now())
         }
+    }
+
+    /// At least this long (µs) is slow enough to be said.
+    pub(crate) const SLOW_US: u128 = 100_000;
+
+    thread_local! {
+        /// The running request's start on this worker and its wait in the
+        /// queue before it (µs).
+        static RUN: Cell<Option<(Instant, u128)>> = const { Cell::new(None) };
+    }
+
+    /// Whether the nth line of one kind is said (the first 64, then at each
+    /// power of two).
+    pub(crate) fn said(n: u64) -> bool {
+        n <= 64 || n.is_power_of_two()
     }
 
     pub(crate) fn timed<T>(_: Phase, f: impl FnOnce() -> T) -> T {
         f()
     }
-    pub(crate) fn started(_: Stamp) {}
-    pub(crate) fn finished(_: &super::super::Request, _: Served) {}
-    pub(crate) fn status_written(_: Stamp) {}
+
+    pub(crate) fn started(queued: Stamp) {
+        RUN.set(Some((Instant::now(), queued.0.elapsed().as_micros())));
+    }
+
+    pub(crate) fn finished(request: &super::super::Request, served: Served) {
+        let Some((start, queued_us)) = RUN.take() else { return };
+        let run_us = start.elapsed().as_micros();
+        if run_us < SLOW_US && queued_us < SLOW_US {
+            return;
+        }
+        static N: AtomicU64 = AtomicU64::new(0);
+        let nth = N.fetch_add(1, Relaxed) + 1;
+        if !said(nth) {
+            return;
+        }
+        let options = request.options;
+        tracing::info!(
+            run_ms = format_args!("{:.1}", run_us as f64 / 1e3),
+            queued_ms = format_args!("{:.1}", queued_us as f64 / 1e3),
+            destination_kb = request.destination_size / 1024,
+            source_kb = request.source_size / 1024,
+            zlib = options & ZLIB != 0,
+            bcpack = (options & BCPACK) >> 1,
+            memory_source = options & MEMORY_SOURCE != 0,
+            served = match served {
+                Served::Plain => "plain",
+                Served::Decoded => "decoded",
+                Served::Stored => "stored",
+                Served::Failed => "failed",
+            },
+            nth,
+            "dstorage: a slow request"
+        );
+    }
+
+    pub(crate) fn status_written(submitted: Stamp) {
+        let us = submitted.0.elapsed().as_micros();
+        if us < SLOW_US {
+            return;
+        }
+        static N: AtomicU64 = AtomicU64::new(0);
+        let nth = N.fetch_add(1, Relaxed) + 1;
+        if said(nth) {
+            tracing::info!(
+                ms = format_args!("{:.1}", us as f64 / 1e3),
+                nth,
+                "dstorage: a status entry the title polls was written long after its Submit"
+            );
+        }
+    }
     pub(crate) fn depth(_: usize) {}
     pub(crate) fn refused() {}
 }
@@ -308,5 +381,24 @@ mod on {
             take(&REFUSED)
         );
         store::report();
+    }
+}
+
+#[cfg(all(test, not(feature = "diagnostics")))]
+mod slow_line_tests {
+    use super::off::{SLOW_US, said};
+
+    /// The first 64 slow lines are said, then only at each power of two.
+    #[test]
+    fn slow_lines_are_said_first_then_at_powers_of_two() {
+        assert!((1..=64).all(said));
+        assert!(!said(65) && !said(100) && !said(127));
+        assert!(said(128) && said(256) && said(1 << 20));
+    }
+
+    /// The slow bound is the 100 ms the frame hitches are matched at.
+    #[test]
+    fn slow_is_a_tenth_of_a_second() {
+        assert_eq!(SLOW_US, 100_000);
     }
 }
