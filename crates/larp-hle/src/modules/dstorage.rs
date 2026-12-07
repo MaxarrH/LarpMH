@@ -1471,7 +1471,7 @@ fn into_destination(
     // Opens the guarded blocks. `fill` writes from user mode (a file read is
     // read beside first, see `execute`), so a block guarded again meanwhile
     // faults into the guard instead of failing the write.
-    larp_gpu::kernel_write_begins(request.destination as usize, len);
+    stats::hooked(|| larp_gpu::kernel_write_begins(request.destination as usize, len));
     // SAFETY: the title's destination holds `destination_size` bytes, at
     // least `len`, and nothing else writes it until completion.
     let out = unsafe { std::slice::from_raw_parts_mut(request.destination.cast::<u8>(), len) };
@@ -1480,7 +1480,7 @@ fn into_destination(
     // the file and decodes, and told before it a submission or a texture
     // drain that began meanwhile took the destination half written, with
     // nothing to tell it again. (After a failure too: part may be written.)
-    larp_gpu::kernel_wrote(request.destination as usize, len);
+    stats::hooked(|| larp_gpu::kernel_wrote(request.destination as usize, len));
     done.map(drop)
 }
 

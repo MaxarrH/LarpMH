@@ -74,6 +74,28 @@ mod off {
         /// The running request's start on this worker and its wait in the
         /// queue before it (µs).
         static RUN: Cell<Option<(Instant, u128)>> = const { Cell::new(None) };
+        /// The running request's time (µs) in each [`Phase`] (inclusive:
+        /// a write holds the decode it runs), and in the GPU side's hooks
+        /// around a write into title memory ([`hooked`]).
+        static SPENT: Cell<[u64; 6]> = const { Cell::new([0; 6]) };
+    }
+
+    /// Index of the hooks' time in [`SPENT`].
+    const HOOKS: usize = 5;
+
+    fn charge(slot: usize, since: Instant) {
+        let mut spent = SPENT.get();
+        spent[slot] += since.elapsed().as_micros() as u64;
+        SPENT.set(spent);
+    }
+
+    /// Runs `f`, one of the GPU side's hooks around a write into title
+    /// memory, charging its time to the running request.
+    pub(crate) fn hooked<T>(f: impl FnOnce() -> T) -> T {
+        let start = Instant::now();
+        let r = f();
+        charge(HOOKS, start);
+        r
     }
 
     /// Whether the nth line of one kind is said (the first 64, then at each
@@ -82,17 +104,23 @@ mod off {
         n <= 64 || n.is_power_of_two()
     }
 
-    pub(crate) fn timed<T>(_: Phase, f: impl FnOnce() -> T) -> T {
-        f()
+    pub(crate) fn timed<T>(phase: Phase, f: impl FnOnce() -> T) -> T {
+        let start = Instant::now();
+        let r = f();
+        charge(phase as usize, start);
+        r
     }
 
     pub(crate) fn started(queued: Stamp) {
+        SPENT.set([0; 6]);
         RUN.set(Some((Instant::now(), queued.0.elapsed().as_micros())));
     }
 
     pub(crate) fn finished(request: &super::super::Request, served: Served) {
         let Some((start, queued_us)) = RUN.take() else { return };
         let run_us = start.elapsed().as_micros();
+        let spent = SPENT.take();
+        let ms = |us: u64| format!("{:.1}", us as f64 / 1e3);
         if run_us < SLOW_US && queued_us < SLOW_US {
             return;
         }
@@ -116,8 +144,14 @@ mod off {
                 Served::Stored => "stored",
                 Served::Failed => "failed",
             },
+            read_ms = ms(spent[Phase::Read as usize]),
+            inflate_ms = ms(spent[Phase::Inflate as usize]),
+            unpack_ms = ms(spent[Phase::Unpack as usize]),
+            write_ms = ms(spent[Phase::Write as usize]),
+            store_ms = ms(spent[Phase::Store as usize]),
+            gpu_hooks_ms = ms(spent[HOOKS]),
             nth,
-            "dstorage: a slow request"
+            "dstorage: a slow request (phase times are inclusive: a write holds its decode and the hooks)"
         );
     }
 
@@ -260,6 +294,10 @@ mod on {
         for (sum, ns) in PHASE_NS[served].iter().zip(spent) {
             sum.fetch_add(ns, Relaxed);
         }
+    }
+
+    pub(crate) fn hooked<T>(f: impl FnOnce() -> T) -> T {
+        f()
     }
 
     pub(crate) fn status_written(submitted: Stamp) {
