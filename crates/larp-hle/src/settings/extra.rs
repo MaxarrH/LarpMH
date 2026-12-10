@@ -184,6 +184,23 @@ pub(super) const STARTS: &[Start] = &[
         first: Some("--card-budget"),
     },
     Start {
+        key: "dlss_preset",
+        store: Store::Menu,
+        values: &[("", "look.dlss_preset.default"), ("K", "K"), ("L", "L"), ("J", "J")],
+        first: Some("LARP_DLSS_PRESET"),
+    },
+    Start {
+        key: "image_profile",
+        store: Store::Menu,
+        values: &[
+            ("", "look.image_profile.none"),
+            ("sharp", "look.image_profile.sharp"),
+            ("balanced", "look.image_profile.balanced"),
+            ("performance", "look.image_profile.performance"),
+        ],
+        first: None,
+    },
+    Start {
         key: "graphics_preset",
         store: Store::Menu,
         values: &[
@@ -413,6 +430,37 @@ fn performance_backup_key(key: &str) -> String {
 
 pub(super) fn performance_backup_available(s: &State) -> bool {
     menu::value(s, PERFORMANCE_BACKUP_MARKER).as_deref() == Some("1")
+}
+
+/// The image profiles of the AI image tab (`image_profile`): the upscaler's
+/// render size and its sharpening, set together. (DLSS Performance gained
+/// almost nothing over Quality in this title, so the lightest profile keeps
+/// Balanced and sharpens a little more instead.)
+const IMAGE_PROFILES: &[(&str, &[(&str, &str)])] = &[
+    ("sharp", &[("upscaler_mode", "ultra quality"), ("upscaler_sharpening", "0.4")]),
+    ("balanced", &[("upscaler_mode", "quality"), ("upscaler_sharpening", "0.2")]),
+    ("performance", &[("upscaler_mode", "balanced"), ("upscaler_sharpening", "0.3")]),
+];
+
+/// Applies the image profile `name` ([`IMAGE_PROFILES`]): each of its options
+/// that no variable of the launcher fixes. Says when one is fixed.
+pub(super) fn apply_image_profile(s: &mut State, name: &str) {
+    let Some(&(_, settings)) = IMAGE_PROFILES.iter().find(|p| p.0 == name) else {
+        return;
+    };
+    let mut fixed = false;
+    for &(key, value) in settings {
+        let Some(index) = s.opts.iter().position(|o| o.def.key == key) else { continue };
+        if s.opts[index].env.is_some() {
+            fixed = true;
+            continue;
+        }
+        if let Some(pick) = super::parse(s.opts[index].def, value) {
+            menu::change(s, index, pick);
+        }
+    }
+    let note = if fixed { "look.image_profile.fixed" } else { "look.image_profile.applied" };
+    s.menu.note = Some(larp_core::i18n::text(note).to_owned());
 }
 
 /// Apply only the two graphics options with a documented, direct performance

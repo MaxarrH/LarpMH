@@ -116,6 +116,13 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
         ],
     ),
     (
+        "look.tab.ai_image",
+        &[
+            ("look.section.ai_model", &["+dlss_preset", "upscaler_mode"]),
+            ("look.section.ai_detail", &["upscaler_sharpening", "+image_profile"]),
+        ],
+    ),
+    (
         "look.tab.frames",
         &[
             ("look.section.generation", &["frame_generation", "frame_generator", "+fg_backend"]),
@@ -404,6 +411,13 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                 } else if act & (RESET | LEFT) != 0 {
                     super::extra::restore_performance_preset(s);
                 }
+            }
+            Some(&Item::Start(i)) if super::extra::STARTS[i].key == "image_profile" => {
+                let n = super::extra::STARTS[i].values.len();
+                let now = super::extra::current(s, i);
+                let to = if act & RESET != 0 { 0 } else if back { (now + n - 1) % n } else { (now + 1) % n };
+                super::extra::set(s, i, to);
+                super::extra::apply_image_profile(s, super::extra::STARTS[i].values[to].0);
             }
             Some(&Item::Start(i)) if super::extra::fixed(i) => {
                 s.menu.note = Some(t("look.start.fixed").to_owned());
@@ -761,6 +775,7 @@ fn view(s: &State) -> View {
                 o.key,
                 "display_mode"
                     | "graphics_preset"
+                    | "image_profile"
                     | "ds_trigger_strength"
                     | "ds_lightbar"
                     | "haptics_gain"
