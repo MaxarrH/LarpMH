@@ -44,7 +44,7 @@ Fenêtres de 5 s de `play.log`. Les scènes ne sont pas contrôlées : ce sont d
 Il faut Rust (la version est imposée par `rust-toolchain.toml`) et Visual Studio Build Tools (C++ et SDK Windows).
 
 ```powershell
-git clone -b larpmh/v1.3.0 https://github.com/<compte>/LarpMH
+git clone -b larpmh/v1.3.0 https://github.com/MaxarrH/LarpMH
 cd LarpMH
 $env:LARP_BUILD = 'v1.3.0-mh'
 cargo build --release -p larp
