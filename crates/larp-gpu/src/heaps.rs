@@ -76,12 +76,20 @@ pub(crate) enum Kind {
     /// System memory the CPU maps (write-back) and shaders read and write
     /// (`Host::shared_buffer`'s).
     Shared = 3,
+    /// The card's memory, for buffers that must start zeroed (host copies of
+    /// title memory, `Host::zeroed_uav_buffer`): a heap is made zeroed and a
+    /// piece of it is never taken twice. Pieces are cut from the never-used
+    /// part only; one given back is dead, and the heap is released once
+    /// every piece cut from it is back and little unused room is left
+    /// ([`put_back`]). Instead of a committed buffer each (a graphics kernel
+    /// allocation, about 1 ms: hundreds a frame when aiming, #3919).
+    Zeroed = 4,
 }
 
 impl Kind {
     /// Where its heaps lie, for `crate::hostmem`.
     fn place(self) -> crate::hostmem::Place {
-        if self == Kind::Card { crate::hostmem::Place::Card } else { crate::hostmem::Place::Pc }
+        if matches!(self, Kind::Card | Kind::Zeroed) { crate::hostmem::Place::Card } else { crate::hostmem::Place::Pc }
     }
 }
 
@@ -91,6 +99,8 @@ struct Heap {
     free: BTreeMap<u64, u64>,
     /// Their bytes.
     free_bytes: u64,
+    /// Bytes of pieces given back that are not taken again ([`Kind::Zeroed`]).
+    dead: u64,
 }
 
 impl Heap {
@@ -109,7 +119,8 @@ struct Pool {
 // SAFETY: D3D12 heaps are free-threaded.
 unsafe impl Send for Pool {}
 
-static POOLS: Mutex<[Pool; 4]> = Mutex::new([
+static POOLS: Mutex<[Pool; 5]> = Mutex::new([
+    Pool { heaps: Vec::new(), refused: false },
     Pool { heaps: Vec::new(), refused: false },
     Pool { heaps: Vec::new(), refused: false },
     Pool { heaps: Vec::new(), refused: false },
@@ -120,7 +131,7 @@ static POOLS: Mutex<[Pool; 4]> = Mutex::new([
 /// private data), heaps released.
 static COUNT: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 
-fn pools() -> std::sync::MutexGuard<'static, [Pool; 4]> {
+fn pools() -> std::sync::MutexGuard<'static, [Pool; 5]> {
     POOLS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -176,7 +187,7 @@ fn make(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
     let desc = D3D12_HEAP_DESC {
         SizeInBytes: HEAP,
         Properties: match kind {
-            Kind::Card => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
+            Kind::Card | Kind::Zeroed => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
             Kind::Upload => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_UPLOAD, ..Default::default() },
             Kind::ReadBack => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_READBACK, ..Default::default() },
             Kind::Shared => D3D12_HEAP_PROPERTIES {
@@ -208,14 +219,19 @@ fn make(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
     crate::residency::set_heap(
         device,
         &heap,
-        if kind == Kind::Card { crate::residency::Priority::Critical } else { crate::residency::Priority::Low },
+        match kind {
+            Kind::Card => crate::residency::Priority::Critical,
+            // As the committed copies it stands in for (`Host::uav_buffer`).
+            Kind::Zeroed => crate::residency::Priority::Elevated,
+            _ => crate::residency::Priority::Low,
+        },
     );
     crate::host::name(&heap, || "a heap of placed buffers".into());
     let mut free = BTreeMap::new();
     if HEAP > len {
         free.insert(len, HEAP - len);
     }
-    let made = Heap { heap: heap.clone(), free, free_bytes: HEAP - len };
+    let made = Heap { heap: heap.clone(), free, free_bytes: HEAP - len, dead: 0 };
     let mut pools = pools();
     let pool = &mut pools[kind as usize];
     let number = match pool.heaps.iter().position(Option::is_none) {
@@ -348,6 +364,62 @@ fn refill_upload() {
     }
 }
 
+/// `LARP_ZEROED_COPIES=1`: host copies of title memory are pieces of zeroed
+/// heaps ([`Kind::Zeroed`]) instead of committed buffers. Off unless set.
+pub(crate) fn zeroed_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_ZEROED_COPIES").is_ok_and(|v| v.trim() == "1");
+        if on {
+            tracing::info!("heaps: host copies of title memory cut from zeroed heaps (LARP_ZEROED_COPIES)");
+        }
+        on
+    })
+}
+
+/// A thread making zeroed heaps ahead is running ([`refill_zeroed`]).
+static ZEROED_REFILLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Never-used bytes of the zeroed heaps: what the next cuts may take.
+fn zeroed_room() -> u64 {
+    pools()[Kind::Zeroed as usize].heaps.iter().flatten().map(|h| h.free_bytes).sum()
+}
+
+/// After a zeroed piece is taken: with less than one heap's never-used room
+/// left, one background thread makes zeroed heaps until two heaps' room is
+/// there, so a burst of copies (aiming) cuts pieces instead of making a heap
+/// (or a committed buffer each) on the thread that needs them.
+fn refill_zeroed() {
+    if ZEROED_REFILLING.load(Ordering::Relaxed) || zeroed_room() >= HEAP {
+        return;
+    }
+    if ZEROED_REFILLING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("larp-zeroed-refill".into()).spawn(|| {
+        let started = std::time::Instant::now();
+        let mut made = 0usize;
+        while zeroed_room() < 2 * HEAP && made < 4 {
+            let Some(host) = crate::host::host() else { break };
+            if make(&host.device, Kind::Zeroed, 0).is_none() {
+                break;
+            }
+            made += 1;
+        }
+        ZEROED_REFILLING.store(false, Ordering::Release);
+        if made > 0 {
+            tracing::info!(
+                heaps = made,
+                ms = format_args!("{:.1}", started.elapsed().as_secs_f64() * 1e3),
+                "heaps: zeroed heaps made ahead in the background (LARP_ZEROED_COPIES)"
+            );
+        }
+    });
+    if spawned.is_err() {
+        ZEROED_REFILLING.store(false, Ordering::Release);
+    }
+}
+
 /// Empty heaps of a kind kept for the next buffers, others released: one,
 /// but for upload heaps `LARP_UPLOAD_HEAP_SPARES` (1-16; unset: 1). The
 /// texture uploads of a streaming burst take 32 MiB arenas from upload
@@ -374,6 +446,25 @@ fn parse_spares(raw: Option<&str>) -> usize {
 }
 
 fn put_back(kind: usize, heap: usize, mut at: u64, mut len: u64) {
+    if kind == Kind::Zeroed as usize {
+        // Not taken again (no longer zeroed): counted dead. The heap goes
+        // once every piece cut from it is back and under a quarter of it
+        // was never used; with more unused room it stays for its next cuts.
+        let released = {
+            let mut pools = pools();
+            let pool = &mut pools[kind];
+            let Some(Some(h)) = pool.heaps.get_mut(heap) else { return };
+            h.dead += len;
+            let cut = HEAP - h.free_bytes;
+            if h.dead >= cut && h.free_bytes < HEAP / 4 { pool.heaps[heap].take() } else { None }
+        };
+        if let Some(h) = released {
+            crate::hostmem::heap_of_pieces_gone(crate::hostmem::Place::Card, HEAP);
+            COUNT[3].fetch_add(1, Ordering::Relaxed);
+            drop(h);
+        }
+        return;
+    }
     let released = {
         let mut pools = pools();
         let pool = &mut pools[kind];
@@ -494,6 +585,9 @@ pub(crate) fn buffer(
     let (heap, number, at) = take(device, kind, len)?;
     if kind == Kind::Upload {
         refill_upload();
+    }
+    if kind == Kind::Zeroed {
+        refill_zeroed();
     }
     let desc = D3D12_RESOURCE_DESC {
         Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,

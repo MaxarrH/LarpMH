@@ -18196,6 +18196,28 @@ impl Host {
         }
     }
 
+    /// As [`Host::uav_buffer`] (zeroed, unordered access, common state), but
+    /// with `LARP_ZEROED_COPIES=1` a piece of a zeroed heap of ours
+    /// (`crate::heaps::Kind::Zeroed`) where it fits: no graphics kernel
+    /// allocation for each copy (#3919, aiming). Else a committed one.
+    #[track_caller]
+    pub(crate) fn zeroed_uav_buffer(&self, pool: Pool, size: u64) -> Option<ID3D12Resource> {
+        if crate::heaps::zeroed_enabled()
+            && let Some(buffer) = crate::heaps::buffer(
+                &self.device,
+                crate::heaps::Kind::Zeroed,
+                pool,
+                size,
+                D3D12_RESOURCE_STATE_COMMON,
+                D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+            )
+        {
+            note_buffer("unordered access (zeroed piece)", &buffer, size);
+            return Some(buffer);
+        }
+        self.uav_buffer(pool, size)
+    }
+
     /// A device-local buffer shaders may write (unordered access) and indirect
     /// execution may read, starting in the common state, counted in `pool`
     /// (`crate::hostmem`).
