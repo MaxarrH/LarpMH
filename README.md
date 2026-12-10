@@ -5,7 +5,7 @@
 - une **visée sans saccade** ;
 - une **caméra régulière**, y compris en véhicule et en vue arrière.
 
-- **Version** : `v1.3.0-mh.1`, branche `larpmh/v1.3.0`, basée sur LarpCity v1.3.0.
+- **Version** : `v1.3.0-mh.2`, branche `larpmh/v1.3.0`, basée sur LarpCity v1.3.0.
 - **Licence** : GPL-3.0, comme LarpCity. LarpMH n'est **pas** un projet officiel de LarpCity.
 - **Code source uniquement** : aucun exe n'est fourni. Voir « Installer » plus bas.
 
@@ -21,6 +21,7 @@ Chaque amélioration s'active par une ligne dans `bin\launch.ps1`. Celles marqu�
 | **Visée fluide : copies mémoire** | Les copies de données que la visée fait apparaître sont découpées dans des blocs vides préparés à l'avance, au lieu d'être créées une par une | `LARP_ZEROED_COPIES=1` |
 | **Visée fluide : suivi des changements** | larp garde la trace de tous les changements d'une rafale, sans jamais repasser sur l'ensemble des données | toujours actif |
 | **Caméra fluide en véhicule** | Le streaming travaille sur les cœurs efficaces (E-cores) et laisse les cœurs performants au rendu | `LARP_STORAGE_CORES=other` |
+| **Menu F10 « Image IA »** | Choix du modèle d'IA de DLSS (M, K, L ou J) **à chaud, sans redémarrer**, mise à l'échelle, netteté, et trois profils d'image (Net, Équilibré, Performance) | F10 (voir plus bas) |
 | **Diagnostic** | `logs\play.log` signale chaque pic, chaque lecture lente et chaque attente, avec sa cause | toujours actif |
 
 ### Réglages conseillés
@@ -32,14 +33,24 @@ $env:LARP_UPLOAD_HEAP_SPARES = '8'
 $env:LARP_ZEROED_COPIES      = '1'
 $env:LARP_DSTORAGE_WORKERS   = '20'
 $env:LARP_STORAGE_CORES      = 'other'
-$env:LARP_UPSCALER_SCALE     = 'quality'
 $env:LARP_FRAME_GENERATION   = '3x'
 $env:LARP_FG_BACKEND         = 'streamline'
 ```
-Et dans `options.ini` : `frame_rate = 30`.
+Et dans `options.ini` : `frame_rate = 30`. La mise à l'échelle (Qualité) et le modèle DLSS se règlent dans F10.
 
 - **Génération d'images par NVIDIA Streamline** (`LARP_FG_BACKEND=streamline`) : indispensable sur RTX série 50 pour une caméra fluide en génération 3x. Les fichiers Streamline (`sl.interposer.dll`, `sl.common.dll`, `sl.dlss_g.dll`, `sl.reflex.dll`, `sl.pcl.dll`) **ne sont pas fournis**, car leur licence l'interdit. Ils vont dans `bin\streamline\` (voir `docs/setup-and-quickstart.md`, section 6).
 - **Qualité allégée** dans la section `[untested]` de `data\7952987A\settings.ini` : `local_shadow_quality`, `volumetrics_quality` et `directional_shadow_quality` à `medium`. **Vérifie d'abord la valeur d'origine du jeu** dans `play.log` (`the title's …`), pour être sûr de baisser la qualité et non de la monter.
+
+### Menu F10 « Image IA »
+- **Panneau classique** (le style par défaut) : sur la première page, sous « Netteté », se trouvent les lignes **Modèle IA DLSS** et **Profil d'image**. **Haut/Bas** déplacent le curseur, **A/Entrée** passe à la valeur suivante.
+- **Nouveau look** : un onglet **Image IA** regroupe le modèle, la mise à l'échelle, la netteté et le profil.
+- **Modèle IA DLSS** : M (par défaut), K, L ou J. Le changement est immédiat (DLSS est recréé à l'image suivante) et il est gardé pour les parties suivantes. Les modèles coûtent autant les uns que les autres : c'est un choix visuel.
+- **Profils** :
+  - **Net** : Ultra Qualité et netteté 0,4 ;
+  - **Équilibré** : Qualité et 0,2 ;
+  - **Performance** : Équilibré et 0,3.
+  - La netteté change tout de suite, la mise à l'échelle au prochain chargement de partie.
+- Pour que la mise à l'échelle se règle dans F10, ne mets pas `LARP_UPSCALER_SCALE` dans le lanceur : une variable bloque le réglage correspondant dans le menu.
 
 ## Configuration de test
 
@@ -62,7 +73,7 @@ Méthode : chaque mesure provient des fenêtres de 5 secondes de `logs\play.log`
 
 | | Résultat |
 |---|---|
-| Images par seconde du jeu | **30 tenus 95 à 100 % du temps** (90 affichées avec la génération 3x) |
+| Images par seconde du jeu | **30, tenues 95 à 100 % du temps** (90 affichées avec la génération 3x) |
 | 1 % des images les plus lentes | **34 à 35 ms** (cible : 33,3 ms) |
 | Variation entre deux images | **1 à 2,5 ms** |
 | Images de plus de 100 ms en jeu | **0**, visée comprise |
@@ -76,12 +87,12 @@ Méthode : chaque mesure provient des fenêtres de 5 secondes de `logs\play.log`
    ```powershell
    git clone -b larpmh/v1.3.0 https://github.com/MaxarrH/LarpMH
    cd LarpMH
-   $env:LARP_BUILD = 'v1.3.0-mh.1'
+   $env:LARP_BUILD = 'v1.3.0-mh.2'
    cargo build --release -p larp
    ```
 3. Copie `target\release\larp.exe` dans `Larp\bin\`, en gardant l'original sous un autre nom.
 4. Ajoute les réglages conseillés dans `Larp\bin\launch.ps1`, avant la ligne `Start-Process … larp.exe`.
-5. Lance le jeu avec `series-x.cmd`. Au démarrage, `logs\play.log` doit afficher `larp build v1.3.0-mh.1`.
+5. Lance le jeu avec `series-x.cmd`. Au démarrage, `logs\play.log` doit afficher `larp build v1.3.0-mh.2`.
 
 Pour revenir à LarpCity : remets l'exe d'origine et retire les lignes ajoutées.
 

@@ -2,6 +2,12 @@
 
 > Les hashes de commit cités ci-dessous sont ceux de la branche de travail locale. Sur LarpMH (`larpmh/v1.3.0`), les mêmes commits portent les mêmes titres. Un mod menu local, qui n'est pas publié, a été retiré de cette branche.
 
+## 2026-12-10 — v1.3.0-mh.2 : menu F10 « Image IA »
+- Choix du **modèle d'IA de DLSS** (M, K, L ou J), **à chaud** : DLSS est recréé à l'image suivante, et le choix est gardé pour le prochain démarrage (`LARP_DLSS_PRESET`).
+- **Profils d'image** : Net (Ultra Qualité, netteté 0,4), Équilibré (Qualité, 0,2), Performance (Équilibré, 0,3).
+- Présent dans le **panneau classique** (première page, sous la netteté) et dans le **nouveau look** (onglet « Image IA »). Textes dans les 11 langues.
+- Mesuré sur la configuration de test avec le modèle L : 30 fps tenus 100 % du temps, P99 de 34,4 ms, variation de 1,8 ms, aucune image > 100 ms en jeu ; la charge GPU est la même qu'avec M.
+
 ## 2026-12-10 — Caméra : streaming sur les E-cores, et coupures de caméra
 - **`LARP_STORAGE_CORES=other`** : workers de streaming liés aux cœurs que le jeu n'utilise pas. Sur une capture Tracy, chaque draw était traduite 2 fois plus lentement pendant les rafales de streaming d'un retournement de caméra. Mesuré : fenêtres avec une image > 45 ms, de 34 % à 17 % ; aucune texture tardive.
 - **`LARP_FG_CUT_RESET`** : remise à zéro de la génération d'images aux coupures de caméra. **Mesuré : sans effet**, le jeu marquait déjà les 23 coupures de la session (`marked_by_title=23`). Laissé désactivé.
