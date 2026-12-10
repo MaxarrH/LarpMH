@@ -26,3 +26,10 @@ Avant de lancer un build de test : **copier** `cache\` et `data\` dans le dossie
 - v1.2.4 modifie le traducteur (`larp-shader`) et `pipeline/blobs.rs` : premier lancement = retraduction + reconstruction des pipelines (une fois).
 - Runtime D3D12 inchangé (SDK 620, `bin\D3D12\D3D12Core.dll` 1.620.2).
 - Installation : `Larp-v1.2.4-perf` (copie ; `Larp-v1.2.3-perf` reste le retour arrière). `bin\shader-replace` vient du même build que `larp.exe`.
+
+## Note v1.3.0
+- **Format des clés du cache de shaders changé** : premier lancement FULL, une fois (≈ 10 min 30 mesurées : 84 421 pipelines). Les mises à jour suivantes ne retraduisent que les shaders touchés.
+- **Installation** : `Larp-v1.3.0-perf`, créé à partir du paquet FULL officiel (SHA-256 vérifié). On y a copié `data\`, `cache\` (13 Go), les fichiers ini et `game-dir.txt`. Notre `larp.exe` remplace l'exe officiel, gardé sous `bin\larp-officiel-v1.3.0.exe`. `Larp-v1.2.4-perf` reste le retour arrière.
+- **`bin\shader-replace`** : celui du paquet officiel (même source ; nos commits ne touchent pas aux shaders).
+- **`SDL3.dll`** : ne fait pas partie du paquet. On l'a recopié depuis les anciens dossiers ; il est optionnel (voir `docs/controls-and-input.md`).
+- **Mise à jour par le zip UPDATE** : elle remplace `bin\launch.ps1`, donc il faut ensuite reporter le bloc de réglages.

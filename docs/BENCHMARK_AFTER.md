@@ -13,4 +13,6 @@ RTX 5080 · i7-14700K · 1440p 240 Hz. Mesures tirées de `play.log` (fenêtres 
 
 Sans limite (UQ, FG 3x) : file graphique pleine ~33 ms/image (travail du titre ~26 ms, FG 2,3, DLSS 1,5, RT 1,2), GPU 185 W / 360 W, attente du CPU 0,14 ms → **limité par le GPU**.
 
-v1.2.4 (`perf/v1.2.4`) : **pas encore mesuré**.
+| Test 17 | **v1.3.0-perf**, Quality, FG 2x, cap 40 | 33,7 | 28,6 | 41,2 / 46,3 | 16,1 | 2 % en jeu (1 drop de 690 ms) |
+
+Le test 17 couvre ≈ 8 min de jeu, majoritairement en zones lourdes (10 000 à 14 000 draws). L'écart avec le test 16 n'est **pas significatif** tant que la comparaison n'est pas faite sur la scène de référence.
