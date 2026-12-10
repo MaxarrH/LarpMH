@@ -18,7 +18,7 @@ Toutes les nouveautés sont **désactivées par défaut**, sauf les sondes et le
 | **Visée** (#3919) : une copie *committed* par buffer à la première utilisation, environ 1 ms chacune, des centaines par image | Copies découpées dans des tas créés à zéro, jamais réutilisés, préparés en arrière-plan | `LARP_ZEROED_COPIES=1` |
 | **Visée** : les journaux de changements débordent, et la passe repart sur 80 000 slots (94 à 626 ms) | Journaux de 2^18 entrées | aucune (toujours actif) |
 | **Caméra** : en retournant la caméra, le streaming (20 workers) partage les cœurs des threads de rendu, et chaque appel est traduit 2 fois plus lentement | Workers de streaming liés aux E-cores | `LARP_STORAGE_CORES=other` |
-| **Caméra** : la génération d'images 3x mélange deux vues lors d'une coupure (vue arrière, visée) | Remise à zéro de la génération quand la caméra tourne de plus de 60° ou que le champ de vision change de plus de 25 % | `LARP_FG_CUT_RESET=1` |
+| Caméra : hypothèse d'images générées qui mélangent deux vues lors d'une coupure (vue arrière) | Remise à zéro de la génération quand la caméra tourne de plus de 60° ou que le champ de vision change de plus de 25 %. **Mesuré : sans effet**, le jeu marque déjà ces coupures lui-même (23 sur 23) ; laissé désactivé | `LARP_FG_CUT_RESET` |
 | Diagnostic | Sondes dans `play.log` : trous ≥ 100 ms, streaming lent, mips lentes, verrous ≥ 50 ms, passes de tas ≥ 40 ms | aucune |
 | Cadence (venant de la ligne AMD) | `LARP_EVEN_PACING=1` est rétroporté, mais **sans effet** sur nos micro-saccades (le GPU est le plafond) | `LARP_EVEN_PACING` |
 

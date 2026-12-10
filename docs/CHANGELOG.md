@@ -2,6 +2,11 @@
 
 > Les hashes de commit cités ci-dessous sont ceux de la branche de travail locale. Sur LarpMH (`larpmh/v1.3.0`), les mêmes commits portent les mêmes titres. Un mod menu local, qui n'est pas publié, a été retiré de cette branche.
 
+## 2026-12-10 — Caméra : streaming sur les E-cores, et coupures de caméra
+- **`LARP_STORAGE_CORES=other`** : workers de streaming liés aux cœurs que le jeu n'utilise pas. Sur une capture Tracy, chaque draw était traduite 2 fois plus lentement pendant les rafales de streaming d'un retournement de caméra. Mesuré : fenêtres avec une image > 45 ms, de 34 % à 17 % ; aucune texture tardive.
+- **`LARP_FG_CUT_RESET`** : remise à zéro de la génération d'images aux coupures de caméra. **Mesuré : sans effet**, le jeu marquait déjà les 23 coupures de la session (`marked_by_title=23`). Laissé désactivé.
+- Restent, autour des retournements : quelques images de 50 à 80 ms (travail CPU du jeu et de la traduction), moins fréquentes qu'avant.
+
 ## 2026-12-10 — Visée (#3919) : cause 2 corrigée
 - **`3809d0a`** : sonde de la passe `heap_buffers`. Elle a chiffré la cause : **un buffer *committed* par copie hôte**, créé à la première utilisation (environ 1 ms chacun, des centaines par passage), plus des passages sur tout le tas quand les journaux débordaient.
 - **`764542a`** : les journaux de changements et de libérations passent à 2^18 entrées.
