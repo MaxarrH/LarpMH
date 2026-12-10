@@ -353,6 +353,57 @@ fn frame_thread() {
     bind(current_thread(), Side::Layer);
 }
 
+/// `LARP_STORAGE_CORES=other` (with [`Mode::Fast`] binding the title's
+/// threads): the calling storage worker is bound to the process's other
+/// processors, those that are not the better cores (the efficient cores of
+/// a hybrid processor). Off unless set. A Tracy capture of the camera
+/// turning (a vehicle's look-back) had the storage workers' decompression
+/// and reads 2.5 times as busy in the slow frames, and each draw the
+/// title's recording threads translate twice as slow then (`draw: bind`
+/// 4.6 to 9.2 us): the workers run on every processor, the hardware
+/// threads beside the recording threads' included.
+pub fn storage_thread() {
+    let Some(mask) = other_cores() else { return };
+    let set = host!("kernel32.dll", "SetThreadAffinityMask": extern "system" fn(*mut c_void, usize) -> usize);
+    if set(current_thread(), mask) == 0 {
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| {
+            tracing::warn!(
+                error = %std::io::Error::last_os_error(),
+                "thread placement: the host refused to bind a storage worker; it runs on all of the process's processors"
+            );
+        });
+    }
+}
+
+/// The processors [`storage_thread`] binds to: the process's, but the
+/// better cores the title's threads are bound to; `None` unless
+/// `LARP_STORAGE_CORES=other` and the title's threads are bound.
+fn other_cores() -> Option<usize> {
+    static OTHER: OnceLock<Option<usize>> = OnceLock::new();
+    *OTHER.get_or_init(|| {
+        if !std::env::var("LARP_STORAGE_CORES").is_ok_and(|v| v.trim() == "other") {
+            return None;
+        }
+        let better = bound_to()?;
+        let process = host!("kernel32.dll", "GetCurrentProcess": extern "system" fn() -> *mut c_void)();
+        let get = host!("kernel32.dll", "GetProcessAffinityMask": extern "system" fn(*mut c_void, *mut usize, *mut usize) -> i32);
+        let (mut allowed, mut system) = (0usize, 0usize);
+        if get(process, &mut allowed, &mut system) == 0 {
+            return None;
+        }
+        let other = allowed & !better;
+        if other == 0 {
+            return None;
+        }
+        tracing::info!(
+            storage = listed(other as u64),
+            "thread placement: the storage workers are bound to the processors the title's threads are not (LARP_STORAGE_CORES=other)"
+        );
+        Some(other)
+    })
+}
+
 /// The report's line, when threads were bound since the last one.
 #[cfg(feature = "diagnostics")]
 fn report() {
