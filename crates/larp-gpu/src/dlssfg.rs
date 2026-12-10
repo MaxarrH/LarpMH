@@ -2578,6 +2578,57 @@ struct StreamlineCamera {
     earlier: Option<View>,
 }
 
+/// `LARP_FG_CUT_RESET=1`: Streamline's frame generation starts its history
+/// anew at a camera cut that the title does not mark ([`camera_cut`]).
+/// Off unless set.
+fn cut_resets() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_FG_CUT_RESET").is_ok_and(|v| v.trim() == "1");
+        if on {
+            tracing::info!("frame generation: a camera cut starts the generation's history anew (LARP_FG_CUT_RESET)");
+        }
+        on
+    })
+}
+
+/// Why the camera's two frames share too little to generate pictures between
+/// them: it turned more than 60 degrees in one frame (a vehicle's look-back
+/// is a half turn), or its field of view changed by more than a quarter (a
+/// switch to the aiming camera). Generated between two such frames, the
+/// pictures blend two unrelated views: a hitch the frame times do not show.
+fn camera_cut(camera: &StreamlineCamera) -> Option<&'static str> {
+    let earlier = camera.earlier.as_ref()?;
+    let (now, then) = (camera.view.axes()[2], earlier.axes()[2]);
+    let dot: f32 = now.iter().zip(then).map(|(a, b)| a * b).sum();
+    let lengths = now.iter().map(|a| a * a).sum::<f32>().sqrt() * then.iter().map(|a| a * a).sum::<f32>().sqrt();
+    if lengths > 0.0 && (dot / lengths).is_finite() && dot / lengths < 0.5 {
+        return Some("turn");
+    }
+    let (fov, was) = (camera.view.fov, earlier.fov);
+    if fov > 0.0 && was > 0.0 && (fov / was - 1.0).abs() > 0.25 {
+        return Some("field of view");
+    }
+    None
+}
+
+/// Counts a camera cut and says it, at most one line a second (with
+/// whether the title marked that frame as a reset itself). True: reset.
+fn said_cut(why: &'static str, title_reset: bool) -> bool {
+    static CUTS: AtomicU64 = AtomicU64::new(0);
+    static MARKED: AtomicU64 = AtomicU64::new(0);
+    static LAST_MS: AtomicU64 = AtomicU64::new(0);
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    let cuts = CUTS.fetch_add(1, Relaxed) + 1;
+    let marked = MARKED.fetch_add(u64::from(title_reset), Relaxed) + u64::from(title_reset);
+    let now_ms = EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1;
+    let last = LAST_MS.load(Relaxed);
+    if (last == 0 || now_ms.saturating_sub(last) >= 1000) && LAST_MS.compare_exchange(last, now_ms, Relaxed, Relaxed).is_ok() {
+        tracing::info!(why, title_reset, cuts, marked_by_title = marked, "frame generation: a camera cut; the generation starts anew (LARP_FG_CUT_RESET)");
+    }
+    true
+}
+
 /// The camera of the last frame given to Streamline: `None` when the present
 /// before had no usable frame, `Some(None)` when its frame had no camera.
 static SL_EARLIER: Mutex<Option<Option<View>>> = Mutex::new(None);
@@ -2778,6 +2829,7 @@ fn streamline_frame(enabled: bool) -> Option<ForStreamline> {
     };
     let view = if streamline_without_camera() { None } else { inputs.camera.as_ref().and_then(|camera| View::of(camera, &inputs)) };
     let (camera, anew) = streamline_camera(held(&SL_EARLIER).replace(view), view);
+    let cut = cut_resets() && camera.as_ref().and_then(camera_cut).is_some_and(|why| said_cut(why, inputs.reset));
     TITLE_FRAMES.fetch_add(1, Relaxed);
     Some(ForStreamline {
         depth: inputs.copies.depth.clone(),
@@ -2788,7 +2840,7 @@ fn streamline_frame(enabled: bool) -> Option<ForStreamline> {
         camera,
         jitter: inputs.jitter,
         vectors_scale: inputs.vectors_scale,
-        reset: inputs.reset || anew,
+        reset: inputs.reset || anew || cut,
         depth_inverted: inputs.depth_inverted,
         vectors_jittered: inputs.vectors_jittered,
         keep: Box::new(inputs.copies.clone()),
@@ -2879,6 +2931,19 @@ mod streamline_camera_tests {
         let p = [v[0], v[1], v[2], 1.0];
         let out = [0, 1, 2, 3].map(|j| (0..4).map(|k| p[k] * f64::from(m[k][j])).sum::<f64>());
         [out[0] / out[3], out[1] / out[3], out[2] / out[3]]
+    }
+
+    #[test]
+    fn a_half_turn_is_a_camera_cut_and_a_small_one_is_not() {
+        // A vehicle's look-back: the camera turns half round in one frame.
+        let earlier = view([10.0, 2.0, 5.0], 0.10);
+        let back = super::StreamlineCamera { view: view([10.0, 2.0, 5.0], 0.10 + std::f32::consts::PI), earlier: Some(earlier) };
+        assert_eq!(super::camera_cut(&back), Some("turn"));
+        // Driving and steering: a few degrees a frame.
+        let turning = super::StreamlineCamera { view: view([10.6, 2.0, 4.1], 0.14), earlier: Some(earlier) };
+        assert_eq!(super::camera_cut(&turning), None);
+        // No earlier frame: nothing to compare.
+        assert_eq!(super::camera_cut(&super::StreamlineCamera { view: earlier, earlier: None }), None);
     }
 
     #[test]
