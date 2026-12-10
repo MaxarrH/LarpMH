@@ -1,5 +1,10 @@
 # Changelog — branches d'optimisation RTX 5080 (locales)
 
+## 2026-12-10 — Visée : réserve de tas d'upload rechargée en arrière-plan
+- **`366550f`** : les sondes ont montré la réserve de tas d'upload épuisée par la rafale de la visée, puis trois tas de 128 Mio créés sur le thread des mips (113 à 658 ms chacun, une image de 690 ms). Un thread en arrière-plan recrée maintenant les tas dès que la moitié de la réserve est partie.
+- Lanceur : `LARP_UPLOAD_HEAP_SPARES` passe de 4 à 8.
+- Génération d'images par Streamline (`LARP_FG_BACKEND=streamline`, #3757) : Reflex dort de nouveau (jusqu'à 17,9 ms), et la caméra est fluide d'après l'utilisateur.
+
 ## 2026-12-10 — Saccades à la visée (#3919) : première cause corrigée
 - **`c8afbdd`** : `mips_send` trouve maintenant ses textures via une table d'adresses, au lieu de parcourir la liste pour chaque opération.
   - Viser déclenche une rafale de milliers de textures en une image. Le parcours, quadratique, coûtait 25 à 74 ms sur le thread de soumission selon les rapports de #3919.
