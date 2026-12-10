@@ -145,7 +145,9 @@ const SWEEP_FRAMES: u64 = 4;
 const FRAMED_MOST: usize = 1 << 15;
 /// Changes of host copies kept for those that ask what was told since a
 /// count ([`met_since`], [`changes_in`]).
-const LOG: usize = 4096;
+// 2^18 (was 4,096): aiming makes thousands of changes for several frames
+// (#3919), past which the heap pass looked at all 80,000 slots (40-150 ms).
+const LOG: usize = 1 << 18;
 const BUFFER: u32 = 1;
 
 /// On lines of memory of its own (64 bytes each): what recording threads
