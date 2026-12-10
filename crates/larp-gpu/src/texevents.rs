@@ -788,9 +788,46 @@ impl Registry {
 
 static REGISTRY: Mutex<Option<Registry>> = Mutex::new(None);
 
+#[track_caller]
 fn with_registry<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
+    let caller = std::panic::Location::caller();
+    let asked = std::time::Instant::now();
     let mut g = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
-    f(g.get_or_insert_with(Registry::default))
+    let got = std::time::Instant::now();
+    let r = f(g.get_or_insert_with(Registry::default));
+    drop(g);
+    slow_lock("registry", caller, got - asked, got.elapsed());
+    r
+}
+
+/// A lock of the texture events waited for or held this long or longer is
+/// said ([`slow_lock`]): the storage workers and the mips' landings wait on
+/// these locks, so one held long is a frame the title waits for.
+const SLOW_LOCK: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Says a texture events' lock (`what`) waited for (`waited`) or held
+/// (`held`) [`SLOW_LOCK`] or more, with the line that took it, at most one
+/// line a quarter second.
+fn slow_lock(what: &'static str, caller: &'static std::panic::Location<'static>, waited: std::time::Duration, held: std::time::Duration) {
+    if waited < SLOW_LOCK && held < SLOW_LOCK {
+        return;
+    }
+    static LAST_MS: AtomicU64 = AtomicU64::new(0);
+    static EPOCH: OnceLock<std::time::Instant> = OnceLock::new();
+    let now_ms = EPOCH.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64 + 1;
+    let last = LAST_MS.load(Relaxed);
+    if last != 0 && now_ms.saturating_sub(last) < 250 {
+        return;
+    }
+    if LAST_MS.compare_exchange(last, now_ms, Relaxed, Relaxed).is_ok() {
+        tracing::info!(
+            lock = what,
+            at = format_args!("{}:{}", caller.file().rsplit(['/', '\\']).next().unwrap_or(""), caller.line()),
+            waited_ms = format_args!("{:.1}", waited.as_secs_f64() * 1e3),
+            held_ms = format_args!("{:.1}", held.as_secs_f64() * 1e3),
+            "texture events: a lock waited for or held long"
+        );
+    }
 }
 
 /// An upload waiting for a drain.
@@ -1082,20 +1119,37 @@ impl Queue {
 /// with the new memory, which replaces the arena only if it still lacks
 /// room (another cut may have made one meanwhile; the spare is let go after
 /// the lock).
+#[track_caller]
 fn upload_then<R>(len: u64, may: impl Fn(&Queue) -> bool, then: impl FnOnce(&mut Queue, Cut) -> R) -> Option<R> {
+    let here = std::panic::Location::caller();
+    let asked = std::time::Instant::now();
     let want = {
         let mut g = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+        let got = std::time::Instant::now();
         let q = g.get_or_insert_with(Queue::default);
         if !may(q) {
             return None;
         }
         match q.cut(len, None) {
-            Ok((cut, _)) => return Some(then(q, cut)),
-            Err(want) => want,
+            Ok((cut, _)) => {
+                let r = then(q, cut);
+                drop(g);
+                slow_lock("queue (upload memory)", here, got - asked, got.elapsed());
+                return Some(r);
+            }
+            Err(want) => {
+                slow_lock("queue (upload memory)", here, got - asked, got.elapsed());
+                want
+            }
         }
     };
-    let made = make_upload(want)?;
+    let making = std::time::Instant::now();
+    let made = make_upload(want);
+    slow_lock("making upload memory (no lock)", here, std::time::Duration::ZERO, making.elapsed());
+    let made = made?;
+    let asked = std::time::Instant::now();
     let mut g = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+    slow_lock("queue (upload memory, again)", here, asked.elapsed(), std::time::Duration::ZERO);
     let q = g.get_or_insert_with(Queue::default);
     if !may(q) {
         drop(g);
@@ -1111,9 +1165,16 @@ fn upload_then<R>(len: u64, may: impl Fn(&Queue) -> bool, then: impl FnOnce(&mut
 
 static QUEUE: Mutex<Option<Queue>> = Mutex::new(None);
 
+#[track_caller]
 fn with_queue<R>(f: impl FnOnce(&mut Queue) -> R) -> R {
+    let caller = std::panic::Location::caller();
+    let asked = std::time::Instant::now();
     let mut g = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
-    f(g.get_or_insert_with(Queue::default))
+    let got = std::time::Instant::now();
+    let r = f(g.get_or_insert_with(Queue::default));
+    drop(g);
+    slow_lock("queue", caller, got - asked, got.elapsed());
+    r
 }
 
 /// One event at a time: its registry decision, host texture and upload.
@@ -1296,7 +1357,9 @@ pub(crate) fn placed(view: &View) {
     // (Thousands a second while the title streams: the profile's long
     // frames are runs of these.)
     let _zone = larp_tracy::zone!("texture events: a view placed");
+    let asked = std::time::Instant::now();
     let _one = EVENT.lock().unwrap_or_else(|e| e.into_inner());
+    slow_lock("event", std::panic::Location::caller(), asked.elapsed(), std::time::Duration::ZERO);
     #[cfg(feature = "diagnostics")]
     let began = std::time::Instant::now();
     let address = address(desc);
@@ -2597,6 +2660,7 @@ pub(crate) fn slots_showing(address: u64) -> Vec<u64> {
 
 /// `len` bytes of the upload memory the registry's copies are cut from: the
 /// buffer, the offset in it, where the CPU writes them (`crate::mips`).
+#[track_caller]
 pub(crate) fn upload_memory(len: u64) -> Option<(ID3D12Resource, u64, *mut u8)> {
     upload_then(len, |_| true, |_, cut| cut)
 }
