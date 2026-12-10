@@ -136,7 +136,7 @@
         "look.start.controls.label": "Eingabemodus",
         "look.start.display_mode.about": "Fenster oder randloses Vollbild, sofort und bei jedem Start. Alt+Eingabe wechselt auch im Spiel.",
         "look.start.display_mode.label": "Fenstermodus",
-        "look.start.dlss_preset.about": "Das NVIDIA-KI-Modell, mit dem DLSS das Bild rekonstruiert: standardmäßig M (das neueste Transformer-Modell), K, L oder J. Wird beim nächsten Start wirksam.",
+        "look.start.dlss_preset.about": "Das NVIDIA-KI-Modell, mit dem DLSS das Bild rekonstruiert: standardmäßig M (das neueste Transformer-Modell), K, L oder J. Wirkt sofort: Ein Bild dauert etwas länger, während DLSS neu erstellt wird.",
         "look.start.dlss_preset.label": "DLSS-KI-Modell",
         "look.start.ds_haptics.about": "Leitet den PadHaptics-Submix des Spiels an die USB-Aktuatoren des DualSense (Kanäle 3–4; Lautsprecher bleibt stumm). Sofort umschaltbar.",
         "look.start.ds_haptics.label": "DualSense USB-Haptik",

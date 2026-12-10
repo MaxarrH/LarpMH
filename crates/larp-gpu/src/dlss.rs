@@ -895,6 +895,29 @@ fn probe(allocate: GetParams, destroy: DestroyParams) -> Option<Layout> {
     None
 }
 
+/// The model asked from the menu while the title runs ([`set_preset`]):
+/// `u32::MAX` while none was, [`Ngx::preset`] (the start's) then.
+static PRESET_NOW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+
+/// The preset a feature made now asks: the menu's, else the start's.
+fn current_preset(ngx: &Ngx) -> u32 {
+    match PRESET_NOW.load(Relaxed) {
+        u32::MAX => ngx.preset,
+        p => p,
+    }
+}
+
+/// The DLSS model for the features made from now on (the menu's AI image
+/// tab): a letter NGX knows, or `None` (blank) for M. The feature in use is
+/// made again at the next frame it upscales (a frame of 60-70 ms, once),
+/// as for a change of render size. A value NGX has not is passed over.
+pub fn set_preset(value: Option<&str>) {
+    let Ok(preset) = parse_preset(value) else { return };
+    if PRESET_NOW.swap(preset, Relaxed) != preset {
+        tracing::info!(preset = preset_name(preset), "DLSS: model changed from the menu; the feature is made again at the next frame");
+    }
+}
+
 /// The preset asked (`LARP_DLSS_PRESET`: a letter or the number), else M.
 /// Read once, at NGX's start: a value it does not know is said once.
 fn preset() -> u32 {
@@ -1077,6 +1100,8 @@ struct Feature {
     handle: usize,
     params: usize,
     history: History,
+    /// The model it was made with (its render preset).
+    preset: u32,
     /// Render and output size it was made for.
     render: [u32; 2],
     output: [u32; 2],
@@ -1472,6 +1497,7 @@ fn make_feature(
     map.set_i32(c"DLSS.Feature.Create.Flags", flags);
     map.set_i32(c"DLSS.Enable.Output.Subrects", 0);
     map.set_i32(c"FreeMemOnReleaseFeature", 1);
+    let preset = current_preset(ngx);
     for hint in [
         c"DLSS.Hint.Render.Preset.DLAA",
         c"DLSS.Hint.Render.Preset.Quality",
@@ -1480,7 +1506,7 @@ fn make_feature(
         c"DLSS.Hint.Render.Preset.UltraPerformance",
         c"DLSS.Hint.Render.Preset.UltraQuality",
     ] {
-        map.set_u32(hint, ngx.preset);
+        map.set_u32(hint, preset);
     }
     let mut handle = std::ptr::null_mut();
     // (What the feature takes of the card is in no pool of the account:
@@ -1505,7 +1531,7 @@ fn make_feature(
         render = format_args!("{}x{}", render[0], render[1]),
         output = format_args!("{}x{}", output[0], output[1]),
         perf_quality = quality,
-        preset = preset_name(ngx.preset),
+        preset = preset_name(preset),
         flags = format_args!("{flags:#x}"),
         "DLSS: feature made"
     );
@@ -1516,6 +1542,7 @@ fn make_feature(
         render,
         output,
         auto_exposure,
+        preset,
     })
 }
 
@@ -1688,6 +1715,7 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
                     && render[0] <= f.render[0]
                     && render[1] <= f.render[1]
                     && (f.auto_exposure || !auto_exposure)
+                    && f.preset == current_preset(ngx)
             });
             let asked = (wanted_render, upscale, auto_exposure);
             let mut refused = ctx.refused.lock().unwrap_or_else(|e| e.into_inner());

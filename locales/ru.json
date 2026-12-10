@@ -130,7 +130,7 @@
     "look.start.controls.label": "Режим ввода",
     "look.start.display_mode.about": "Окно или полноэкранный режим без рамки, сразу и при каждом запуске. Alt+Enter также переключает его в игре.",
     "look.start.display_mode.label": "Режим окна",
-    "look.start.dlss_preset.about": "Модель ИИ NVIDIA, которой DLSS восстанавливает изображение: по умолчанию M (новейшая модель transformer), K, L или J. Действует со следующего запуска.",
+    "look.start.dlss_preset.about": "Модель ИИ NVIDIA, которой DLSS восстанавливает изображение: по умолчанию M (новейшая модель transformer), K, L или J. Меняется сразу: один кадр чуть длиннее, пока DLSS создаётся заново.",
     "look.start.dlss_preset.label": "Модель ИИ DLSS",
     "look.start.ds_haptics.about": "Направляет субмикс PadHaptics игры на USB-вибромоторы DualSense (каналы 3–4; встроенный динамик остаётся без звука). Переключается на лету при активных хуках.",
     "look.start.ds_haptics.label": "USB-тактильная отдача DualSense",

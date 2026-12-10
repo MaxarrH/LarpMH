@@ -134,7 +134,7 @@
         "look.start.controls.label": "Modo de entrada",
         "look.start.display_mode.about": "Ventana o pantalla completa sin bordes, al momento y en cada inicio. Alt+Intro también lo cambia mientras juegas.",
         "look.start.display_mode.label": "Modo de ventana",
-        "look.start.dlss_preset.about": "El modelo de IA de NVIDIA con el que DLSS reconstruye la imagen: M por defecto (el modelo transformer más reciente), K, L o J. Se aplica en el próximo inicio.",
+        "look.start.dlss_preset.about": "El modelo de IA de NVIDIA con el que DLSS reconstruye la imagen: M por defecto (el modelo transformer más reciente), K, L o J. Cambia al instante: un fotograma tarda algo más mientras DLSS se vuelve a crear.",
         "look.start.dlss_preset.label": "Modelo de IA de DLSS",
         "look.start.ds_haptics.about": "Envía la submezcla PadHaptics del juego a los actuadores USB del DualSense (canales 3–4; el altavoz permanece en silencio). Se aplica al instante.",
         "look.start.ds_haptics.label": "Háptica USB DualSense",

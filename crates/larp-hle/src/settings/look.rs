@@ -419,6 +419,16 @@ pub(super) fn act_on(s: &mut State, act: u32) {
                 super::extra::set(s, i, to);
                 super::extra::apply_image_profile(s, super::extra::STARTS[i].values[to].0);
             }
+            Some(&Item::Start(i)) if super::extra::STARTS[i].key == "dlss_preset" && !super::extra::fixed(i) => {
+                let n = super::extra::STARTS[i].values.len();
+                let now = super::extra::current(s, i);
+                let to = if act & RESET != 0 { 0 } else if back { (now + n - 1) % n } else { (now + 1) % n };
+                super::extra::set(s, i, to);
+                // Live: the feature is made again with it at the next frame;
+                // kept in the menu's file for the next start as well.
+                let value = super::extra::STARTS[i].values[to].0;
+                larp_gpu::dlss::set_preset((!value.is_empty()).then_some(value));
+            }
             Some(&Item::Start(i)) if super::extra::fixed(i) => {
                 s.menu.note = Some(t("look.start.fixed").to_owned());
             }
@@ -776,6 +786,7 @@ fn view(s: &State) -> View {
                 "display_mode"
                     | "graphics_preset"
                     | "image_profile"
+                    | "dlss_preset"
                     | "ds_trigger_strength"
                     | "ds_lightbar"
                     | "haptics_gain"

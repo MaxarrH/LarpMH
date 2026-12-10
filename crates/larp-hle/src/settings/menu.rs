@@ -265,8 +265,14 @@ fn on_page(s: &State, page: usize) -> Vec<usize> {
         .filter(|&i| s.opts[i].def.page == target)
         .collect();
     // The first page ends with the menu's style (the way to the new look) and
-    // the export and import of the settings.
+    // the export and import of the settings. The AI image rows of the new
+    // look's tab (DLSS model, image profile) follow the upscaler's sharpening.
     if page == TAB_PICTURE {
+        let after = list
+            .iter()
+            .position(|&i| s.opts[i].def.key == "upscaler_sharpening")
+            .map_or(list.len(), |p| p + 1);
+        list.splice(after..after, [DLSS_ROW, PROFILE_ROW]);
         list.extend([STYLE_ROW, EXPORT_ROW, IMPORT_ROW]);
     }
     list
@@ -277,10 +283,47 @@ const STYLE_ROW: usize = usize::MAX;
 /// The settings export and import, rows of the classic panel after the style.
 const EXPORT_ROW: usize = usize::MAX - 1;
 const IMPORT_ROW: usize = usize::MAX - 2;
+/// The DLSS AI model and the image profile (the AI image tab's start rows,
+/// `super::extra`'s `dlss_preset` and `image_profile`), rows of the first page.
+const DLSS_ROW: usize = usize::MAX - 3;
+const PROFILE_ROW: usize = usize::MAX - 4;
 
 /// Whether a row of a page is one of these and no option.
 fn special(o: usize) -> bool {
-    o >= IMPORT_ROW
+    o >= PROFILE_ROW
+}
+
+/// The start option behind an AI image row.
+fn image_row_start(o: usize) -> Option<usize> {
+    match o {
+        DLSS_ROW => super::extra::start("dlss_preset"),
+        PROFILE_ROW => super::extra::start("image_profile"),
+        _ => None,
+    }
+}
+
+/// Moves an AI image row to its next or previous value (the default with
+/// reset), and does what it says: the DLSS model at once, the profile's
+/// settings applied.
+fn act_on_image_row(s: &mut State, o: usize, act: u32) {
+    let Some(i) = image_row_start(o) else { return };
+    if act & (LEFT | RIGHT | CONFIRM | RESET) == 0 {
+        return;
+    }
+    if super::extra::fixed(i) {
+        s.menu.note = Some(larp_core::i18n::text("look.start.fixed").to_owned());
+        return;
+    }
+    let n = super::extra::STARTS[i].values.len();
+    let now = super::extra::current(s, i);
+    let to = if act & RESET != 0 { 0 } else if act & LEFT != 0 { (now + n - 1) % n } else { (now + 1) % n };
+    super::extra::set(s, i, to);
+    let value = super::extra::STARTS[i].values[to].0;
+    if o == DLSS_ROW {
+        larp_gpu::dlss::set_preset((!value.is_empty()).then_some(value));
+    } else {
+        super::extra::apply_image_profile(s, value);
+    }
 }
 
 /// Where `pick` stands in an option's picks: the default first.
@@ -591,6 +634,10 @@ fn act_on(s: &mut State, act: u32) {
     }
     if o == IMPORT_ROW && act & CONFIRM != 0 {
         s.menu.note = Some(share::start_import(s));
+        return;
+    }
+    if o == DLSS_ROW || o == PROFILE_ROW {
+        act_on_image_row(s, o, act);
         return;
     }
     if let Some(e) = s.menu.edit.filter(|_| !special(o)) {
@@ -1270,6 +1317,19 @@ fn show_classic(s: &State) {
         let selected = top + slot == at;
         if special(o) {
             let tone = if selected { Tone::Heading } else { Tone::Text };
+            if let Some(i) = image_row_start(o) {
+                let start = &super::extra::STARTS[i];
+                let value = super::extra::name(start.values[super::extra::current(s, i)].1);
+                rows.push(row(
+                    if selected { Band::Selected } else { Band::Plain },
+                    vec![
+                        span(LABEL_AT, larp_core::i18n::text(&format!("look.start.{}.label", start.key)), tone),
+                        span(VALUE_AT, value, Tone::Value),
+                        span(WHEN_AT, larp_core::i18n::text("menu.when.now"), Tone::Now),
+                    ],
+                ));
+                continue;
+            }
             let (label, value, when) = match o {
                 STYLE_ROW => ("look.menu_style.label", "look.menu_style.classic", "menu.when.now"),
                 EXPORT_ROW => ("look.share.export.label", "look.share.export.value", "menu.when.now"),
@@ -1330,6 +1390,13 @@ fn show_classic(s: &State) {
     let selected = list.get(at).filter(|&&o| !special(o)).map(|&o| &s.opts[o]);
     let mut about = match (selected, special_row) {
         (Some(o), _) => wrap(setting_about(o.def), (COLUMNS - 2) as usize),
+        (None, Some(o @ (DLSS_ROW | PROFILE_ROW))) => wrap(
+            larp_core::i18n::text(&format!(
+                "look.start.{}.about",
+                image_row_start(o).map_or("", |i| super::extra::STARTS[i].key)
+            )),
+            (COLUMNS - 2) as usize,
+        ),
         (None, Some(STYLE_ROW)) => wrap(larp_core::i18n::text("look.menu_style.about"), (COLUMNS - 2) as usize),
         (None, Some(EXPORT_ROW)) => wrap(&larp_core::i18n::format("look.share.export.about", &[&share::FILE_NAME]), (COLUMNS - 2) as usize),
         (None, Some(_)) => wrap(larp_core::i18n::text("look.share.import.about"), (COLUMNS - 2) as usize),

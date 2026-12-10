@@ -136,7 +136,7 @@
         "look.start.controls.label": "输入模式",
         "look.start.display_mode.about": "窗口或无边框全屏，立即生效且每次启动时生效。游戏中也可用 Alt+Enter 切换。",
         "look.start.display_mode.label": "窗口模式",
-        "look.start.dlss_preset.about": "DLSS 用来重建画面的 NVIDIA AI 模型：默认 M（最新的 transformer 模型），或 K、L、J。下次启动时生效。",
+        "look.start.dlss_preset.about": "DLSS 用来重建画面的 NVIDIA AI 模型：默认 M（最新的 transformer 模型），或 K、L、J。立即生效：重新创建 DLSS 时会有一帧稍长。",
         "look.start.dlss_preset.label": "DLSS AI 模型",
         "look.start.ds_haptics.about": "将游戏的 PadHaptics 子混音输出至 DualSense USB 致动器（3–4 声道；内置扬声器保持静音）。已挂钩时实时生效。",
         "look.start.ds_haptics.label": "DualSense USB 触觉反馈",

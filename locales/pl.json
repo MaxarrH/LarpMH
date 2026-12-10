@@ -132,7 +132,7 @@
         "look.start.controls.label": "Tryb sterowania",
         "look.start.display_mode.about": "Okno lub pełny ekran bez ramek, od razu i przy każdym uruchomieniu. Alt+Enter również przełącza go w trakcie gry.",
         "look.start.display_mode.label": "Tryb wyświetlania",
-        "look.start.dlss_preset.about": "Model AI firmy NVIDIA, którym DLSS odtwarza obraz: domyślnie M (najnowszy model transformer), K, L lub J. Działa od następnego uruchomienia.",
+        "look.start.dlss_preset.about": "Model AI firmy NVIDIA, którym DLSS odtwarza obraz: domyślnie M (najnowszy model transformer), K, L lub J. Działa od razu: jedna klatka trwa nieco dłużej, gdy DLSS jest tworzony od nowa.",
         "look.start.dlss_preset.label": "Model AI DLSS",
         "look.start.ds_haptics.about": "Kieruje submiks PadHaptics gry na siłowniki USB DualSense (kanały 3–4; głośnik pozostaje cichy). Przełączane na żywo.",
         "look.start.ds_haptics.label": "Haptyka USB DualSense",

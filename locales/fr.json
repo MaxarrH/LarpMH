@@ -136,7 +136,7 @@
         "look.start.controls.label": "Mode d’entrée",
         "look.start.display_mode.about": "Fenêtre ou plein écran sans bordure, tout de suite et à chaque démarrage. Alt+Entrée bascule aussi en jeu.",
         "look.start.display_mode.label": "Mode d'affichage",
-        "look.start.dlss_preset.about": "Le modèle d’IA de NVIDIA avec lequel DLSS reconstruit l’image : M par défaut (le modèle transformer le plus récent), K, L ou J. Chacun rend les détails et le mouvement un peu différemment. Prend effet au prochain démarrage.",
+        "look.start.dlss_preset.about": "Le modèle d’IA de NVIDIA avec lequel DLSS reconstruit l’image : M par défaut (le modèle transformer le plus récent), K, L ou J. Chacun rend les détails et le mouvement un peu différemment. Change tout de suite : une image est un peu plus longue le temps de recréer DLSS.",
         "look.start.dlss_preset.label": "Modèle IA DLSS",
         "look.start.ds_haptics.about": "Envoie le sous-mixage PadHaptics du jeu aux actionneurs USB de la DualSense (canaux 3–4 ; le haut-parleur reste muet). Bascule en direct.",
         "look.start.ds_haptics.label": "Haptique USB DualSense",

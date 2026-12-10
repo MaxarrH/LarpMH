@@ -133,7 +133,7 @@
         "look.start.controls.label": "Input mode",
         "look.start.display_mode.about": "Window or borderless full screen, at once and at every start. Alt+Enter also switches it while playing.",
         "look.start.display_mode.label": "Window mode",
-        "look.start.dlss_preset.about": "The NVIDIA AI model DLSS rebuilds the picture with: M by default (the newest transformer model), K, L or J. Each draws detail and motion a little differently. Takes effect at the next start.",
+        "look.start.dlss_preset.about": "The NVIDIA AI model DLSS rebuilds the picture with: M by default (the newest transformer model), K, L or J. Each draws detail and motion a little differently. Changes at once: one frame is a little longer while DLSS is made again.",
         "look.start.dlss_preset.label": "DLSS AI model",
         "look.start.ds_haptics.about": "Routes the game’s PadHaptics audio submix to the DualSense USB actuators (channels 3–4; built-in speaker stays silent). Toggles live when hooked.",
         "look.start.ds_haptics.label": "DualSense USB haptics",

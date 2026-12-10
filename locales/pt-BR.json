@@ -132,7 +132,7 @@
         "look.start.controls.label": "Modo de entrada",
         "look.start.display_mode.about": "Janela ou tela cheia sem bordas, na hora e a cada inicialização. Alt+Enter também alterna durante o jogo.",
         "look.start.display_mode.label": "Modo de janela",
-        "look.start.dlss_preset.about": "O modelo de IA da NVIDIA com que o DLSS reconstrói a imagem: M por padrão (o modelo transformer mais recente), K, L ou J. Vale a partir da próxima inicialização.",
+        "look.start.dlss_preset.about": "O modelo de IA da NVIDIA com que o DLSS reconstrói a imagem: M por padrão (o modelo transformer mais recente), K, L ou J. Muda na hora: um quadro demora um pouco mais enquanto o DLSS é recriado.",
         "look.start.dlss_preset.label": "Modelo de IA do DLSS",
         "look.start.ds_haptics.about": "Envia a submixagem PadHaptics do jogo aos atuadores USB do DualSense (canais 3–4; o alto-falante fica mudo). Alterna ao vivo.",
         "look.start.ds_haptics.label": "Háptica USB DualSense",
