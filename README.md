@@ -7,7 +7,7 @@
 
 - **Version** : `v1.3.0-mh.2`, branche `larpmh/v1.3.0`, basée sur LarpCity v1.3.0.
 - **Licence** : GPL-3.0, comme LarpCity. LarpMH n'est **pas** un projet officiel de LarpCity.
-- **Code source uniquement** : aucun exe n'est fourni. Voir « Installer » plus bas.
+- **Téléchargement** : le zip de la [dernière version](https://github.com/MaxarrH/LarpMH/releases/latest) contient `larp.exe`, ses shaders et un installeur. Voir « Installer » plus bas.
 
 ## Les améliorations
 
@@ -25,18 +25,18 @@ Chaque amélioration s'active par une ligne dans `bin\launch.ps1`. Celles marqu�
 | **Diagnostic** | `logs\play.log` signale chaque pic, chaque lecture lente et chaque attente, avec sa cause | toujours actif |
 
 ### Réglages conseillés
+Dans `bin\launch.ps1` (l'installeur du zip les ajoute) :
 ```powershell
 $env:LARP_PIPELINE_WAIT_MS   = '3'
 $env:LARP_PIPELINE_SKIP_MS   = '3000'
 $env:LARP_KEEP_WORLD_LOAD    = '1'
 $env:LARP_UPLOAD_HEAP_SPARES = '8'
 $env:LARP_ZEROED_COPIES      = '1'
-$env:LARP_DSTORAGE_WORKERS   = '20'
 $env:LARP_STORAGE_CORES      = 'other'
-$env:LARP_FRAME_GENERATION   = '3x'
-$env:LARP_FG_BACKEND         = 'streamline'
 ```
-Et dans `options.ini` : `frame_rate = 30`. La mise à l'échelle (Qualité) et le modèle DLSS se règlent dans F10.
+Dans le jeu, **F10** : génération d'images **3x**, mode de génération **Streamline**, mise à l'échelle **Qualité**, modèle IA DLSS et profil d'image au choix. Ces réglages restent modifiables dans le menu (une variable du lanceur les bloquerait).
+
+Dans `options.ini` : `frame_rate = 30`.
 
 - **Génération d'images par NVIDIA Streamline** (`LARP_FG_BACKEND=streamline`) : indispensable sur RTX série 50 pour une caméra fluide en génération 3x. Les fichiers Streamline (`sl.interposer.dll`, `sl.common.dll`, `sl.dlss_g.dll`, `sl.reflex.dll`, `sl.pcl.dll`) **ne sont pas fournis**, car leur licence l'interdit. Ils vont dans `bin\streamline\` (voir `docs/setup-and-quickstart.md`, section 6).
 - **Qualité allégée** dans la section `[untested]` de `data\7952987A\settings.ini` : `local_shadow_quality`, `volumetrics_quality` et `directional_shadow_quality` à `medium`. **Vérifie d'abord la valeur d'origine du jeu** dans `play.log` (`the title's …`), pour être sûr de baisser la qualité et non de la monter.
@@ -82,7 +82,16 @@ Méthode : chaque mesure provient des fenêtres de 5 secondes de `logs\play.log`
 
 ## Installer
 
-1. Télécharge le zip officiel **`larp-v1.3.0-windows-FULL.zip`** sur la [page des versions de LarpCity](https://github.com/larpcity/larp/releases/tag/v1.3.0) et installe-le comme d'habitude.
+**Avec le zip (le plus simple)**
+1. Installe LarpCity v1.3.0 avec le zip officiel **`larp-v1.3.0-windows-FULL.zip`** ([page des versions de LarpCity](https://github.com/larpcity/larp/releases/tag/v1.3.0)).
+2. Télécharge **`LarpMH-v1.3.0-mh.2-windows-nvidia.zip`** sur la [page de la version](https://github.com/MaxarrH/LarpMH/releases/latest) et vérifie son empreinte SHA-256.
+3. Jeu fermé, décompresse-le, puis clic droit sur **`Installer-LarpMH.ps1`** > « Exécuter avec PowerShell », et donne le chemin de ton dossier LarpCity.
+   - Le script garde l'exe, les shaders et le lanceur d'origine.
+   - **`Desinstaller-LarpMH.ps1`** remet tout comme avant.
+4. Lance `series-x.cmd`, puis règle F10 comme indiqué plus haut.
+
+**En compilant soi-même**
+1. Installe LarpCity v1.3.0 comme ci-dessus.
 2. Compile `larp.exe`. Il faut Rust (la version est imposée par `rust-toolchain.toml`) et Visual Studio Build Tools (C++ et SDK Windows).
    ```powershell
    git clone -b larpmh/v1.3.0 https://github.com/MaxarrH/LarpMH
@@ -91,7 +100,7 @@ Méthode : chaque mesure provient des fenêtres de 5 secondes de `logs\play.log`
    cargo build --release -p larp
    ```
 3. Copie `target\release\larp.exe` dans `Larp\bin\`, en gardant l'original sous un autre nom.
-4. Ajoute les réglages conseillés dans `Larp\bin\launch.ps1`, avant la ligne `Start-Process … larp.exe`.
+4. Ajoute les réglages conseillés dans `Larp\bin\launch.ps1`, avant la ligne `Start-Process … larp.exe`, puis règle F10.
 5. Lance le jeu avec `series-x.cmd`. Au démarrage, `logs\play.log` doit afficher `larp build v1.3.0-mh.2`.
 
 Pour revenir à LarpCity : remets l'exe d'origine et retire les lignes ajoutées.
