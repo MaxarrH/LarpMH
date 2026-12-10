@@ -24,11 +24,20 @@ static MADE: Mutex<Option<HashMap<Site, (u64, u64)>>> = Mutex::new(None);
 /// the function this is called in (which is `#[track_caller]`).
 #[track_caller]
 pub(crate) fn at(what: &'static str, bytes: u64) {
+    TOTAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let site = (what, Location::caller());
     let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
     let entry = made.get_or_insert_with(HashMap::new).entry(site).or_default();
     entry.0 += 1;
     entry.1 += bytes;
+}
+
+/// Host objects made since the start, all kinds (for a probe to count those
+/// one piece of work made: `crate::draw`'s heap pass).
+static TOTAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(crate) fn total() -> u64 {
+    TOTAL.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Says what was made since the last line, per frame, most made first.

@@ -3971,6 +3971,12 @@ impl State {
         // it is named below.
         static GONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         let mut alive = !GONE.load(Ordering::Relaxed) && crate::descriptor::host::device_removed().is_none();
+        // For the slow-pass line: the looks' time, the slow ones (0.2 ms or
+        // more), and the host objects made meanwhile (#3919: aiming).
+        let made_before = crate::made::total();
+        let mut looks_us = 0u64;
+        let mut slow_looks = 0u32;
+        let mut slowest_us = 0u64;
         for (n, &index) in slots.iter().enumerate() {
             let _before = picks.take(index);
             // For a slot of the sweep's share: whether the title wrote it
@@ -3980,7 +3986,14 @@ impl State {
             let swept = (n >= named)
                 .then(|| (host.buffer_changed(index), crate::descriptor::stage::seq(), crate::descriptor::ended_count()));
             let handle = heap.handle(index);
+            let looking = std::time::Instant::now();
             let view = handle.and_then(|handle| host.mirror(index, handle, true));
+            let look_us = looking.elapsed().as_micros() as u64;
+            looks_us += look_us;
+            slowest_us = slowest_us.max(look_us);
+            if look_us >= 200 {
+                slow_looks += 1;
+            }
             let now = match (&view, handle) {
                 (Some(view), Some(handle)) => {
                     // Every 64 views while the device lives (a cheap query).
@@ -4097,6 +4110,7 @@ impl State {
         HEAP_PASS_VIEWS[1].fetch_add(spans.len() as u64, Ordering::Relaxed);
         HEAP_BUFFER_PASSES.fetch_add(1, Ordering::Relaxed);
         HEAP_BUFFER_MICROS.fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
+        slow_heap_pass(started.elapsed(), slots.len(), all, looks_us, slow_looks, slowest_us, crate::made::total() - made_before);
         static LOGGED: AtomicU64 = AtomicU64::new(0);
         // The first pass and every growth of the set by half.
         let seen = LOGGED.load(Ordering::Relaxed);
@@ -8113,5 +8127,44 @@ mod hud_scissors_reuse_tests {
         map_hud_scissors_into(&mut output, &[], viewport);
         assert!(output.is_empty());
         assert_eq!(output.capacity(), capacity);
+    }
+}
+
+/// Says a heap buffer views pass ([`State::heap_buffers`]) of 40 ms or more,
+/// at most one line a quarter second: its slots (`all`: every slot of the
+/// heap, the logs having overflowed), the time in the looks (`HostHeap::mirror`) and how many took
+/// 0.2 ms or more, the slowest, and the host objects made during the pass.
+/// Aiming makes the title write thousands of slots for several frames
+/// (#3919); this tells which part of the pass the frame waits on.
+fn slow_heap_pass(
+    took: std::time::Duration,
+    slots: usize,
+    all: bool,
+    looks_us: u64,
+    slow_looks: u32,
+    slowest_us: u64,
+    made: u64,
+) {
+    if took < std::time::Duration::from_millis(40) {
+        return;
+    }
+    static LAST_MS: AtomicU64 = AtomicU64::new(0);
+    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let now_ms = EPOCH.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64 + 1;
+    let last = LAST_MS.load(Ordering::Relaxed);
+    if last != 0 && now_ms.saturating_sub(last) < 250 {
+        return;
+    }
+    if LAST_MS.compare_exchange(last, now_ms, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+        tracing::info!(
+            ms = format_args!("{:.1}", took.as_secs_f64() * 1e3),
+            slots,
+            all,
+            looks_ms = format_args!("{:.1}", looks_us as f64 / 1e3),
+            slow_looks,
+            slowest_ms = format_args!("{:.2}", slowest_us as f64 / 1e3),
+            objects_made = made,
+            "draw: a heap buffer views pass took long"
+        );
     }
 }
