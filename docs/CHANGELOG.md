@@ -1,4 +1,6 @@
-# Changelog — branches d'optimisation RTX 5080 (locales)
+# Changelog — LarpMH (branches d'optimisation RTX 5080)
+
+> Les hashes de commit cités ci-dessous sont ceux de la branche de travail locale. Sur LarpMH (`larpmh/v1.3.0`), les mêmes commits portent les mêmes titres. Un mod menu local, qui n'est pas publié, a été retiré de cette branche.
 
 ## 2026-12-10 — Visée (#3919) : cause 2 corrigée
 - **`3809d0a`** : sonde de la passe `heap_buffers`. Elle a chiffré la cause : **un buffer *committed* par copie hôte**, créé à la première utilisation (environ 1 ms chacun, des centaines par passage), plus des passages sur tout le tas quand les journaux débordaient.
@@ -38,7 +40,6 @@
   - fenêtre de saut des pipelines ;
   - sondes dstorage et mips ;
   - réserve et préchauffage des tas d'upload ;
-  - mod menu F10, avec un conflit résolu dans `gameinput/mouse.rs` : on garde la nouvelle `set_capture` amont, à laquelle on ajoute les deux drapeaux du « pad prend la main ».
 - **Abandonnés** :
   - **#1448**, déjà amont ;
   - nos **lectures overlapped**, remplacées par l'amont #3951 (un handle rouvert par worker, même cause racine : handle synchrone partagé) ;
@@ -62,7 +63,6 @@ v1.2.4 contient déjà 22 des 26 correctifs amont rétroportés sur v1.2.3 (dont
 - **Lectures overlapped du streaming** (`b52d20c`, par défaut, `LARP_DSTORAGE_OVERLAPPED=0` pour revenir) : les archives du titre étaient lues en mode synchrone par un seul handle, donc sérialisées ; ×3,1 lectures/s mesuré sur `levels.rpf`.
 - **Réserve de tas d'upload** (`912044b`, `824c260`, `LARP_UPLOAD_HEAP_SPARES`, opt-in) : garde N tas d'upload de 128 Mio vides et les crée au chargement ; supprimait 100 % des atterrissages de mips lents mesurés.
 - **`LARP_LATE_MOST`** (`c1e1207`, opt-in, défaut 256) : listes en vol avant attente ; A/B 256 vs 512 sans gain.
-- **Mod menu** (`2b66ede`) : pages Cheats / Véhicules dans F10, `LARP_FPS_CAP` (patch d'un ami de l'utilisateur, relu avant intégration).
 
 Cache : v1.2.4 modifie `larp-shader` et `pipeline/blobs.rs` → retraduction et reconstruction des pipelines au premier lancement. Nos commits : Cache NONE.
 

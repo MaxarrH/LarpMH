@@ -1,3 +1,5 @@
+> **LarpMH** : cette branche (`larpmh/v1.3.0`) est LarpCity v1.3.0 avec des correctifs de fluidité (gels, visée, caméra, RTX 50). Elle n'est pas officielle. Voir **[LARPMH.md](LARPMH.md)** pour ce qui change et les mesures ; la suite de ce fichier est le README de LarpCity.
+
 # LarpCity (`larp`)
 
 [![CI](https://github.com/larpcity/larp/actions/workflows/ci.yml/badge.svg)](https://github.com/larpcity/larp/actions/workflows/ci.yml)
