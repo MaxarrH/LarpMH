@@ -1,5 +1,16 @@
 # Changelog — branches d'optimisation RTX 5080 (locales)
 
+## 2026-12-10 — Visée (#3919) : cause 2 corrigée
+- **`3809d0a`** : sonde de la passe `heap_buffers`. Elle a chiffré la cause : **un buffer *committed* par copie hôte**, créé à la première utilisation (environ 1 ms chacun, des centaines par passage), plus des passages sur tout le tas quand les journaux débordaient.
+- **`764542a`** : les journaux de changements et de libérations passent à 2^18 entrées.
+- **`820a733`** : avec `LARP_ZEROED_COPIES=1` (opt-in, activé dans notre lanceur), les copies hôtes sont découpées dans des tas créés à zéro et jamais réutilisés, préparés en arrière-plan.
+- **Mesuré (test 26, ≈ 3 min avec de la visée)** :
+  - passages lents en jeu : de 29 à 1 ;
+  - images > 100 ms : 0 ;
+  - P99 : 35 ms, variation 2,45 ms ;
+  - VRAM : environ +0,6 à +0,9 Go.
+  - Une longue session reste à faire.
+
 ## 2026-12-10 — Visée : réserve de tas d'upload rechargée en arrière-plan
 - **`366550f`** : les sondes ont montré la réserve de tas d'upload épuisée par la rafale de la visée, puis trois tas de 128 Mio créés sur le thread des mips (113 à 658 ms chacun, une image de 690 ms). Un thread en arrière-plan recrée maintenant les tas dès que la moitié de la réserve est partie.
 - Lanceur : `LARP_UPLOAD_HEAP_SPARES` passe de 4 à 8.
