@@ -302,21 +302,18 @@ fn image_row_start(o: usize) -> Option<usize> {
     }
 }
 
-/// Moves an AI image row to its next or previous value (the default with
-/// reset), and does what it says: the DLSS model at once, the profile's
+/// Moves an AI image row to its next value (confirm) or its default
+/// (reset), and does what it says: the DLSS model at once, the profile's
 /// settings applied.
 fn act_on_image_row(s: &mut State, o: usize, act: u32) {
     let Some(i) = image_row_start(o) else { return };
-    if act & (LEFT | RIGHT | CONFIRM | RESET) == 0 {
-        return;
-    }
     if super::extra::fixed(i) {
         s.menu.note = Some(larp_core::i18n::text("look.start.fixed").to_owned());
         return;
     }
     let n = super::extra::STARTS[i].values.len();
     let now = super::extra::current(s, i);
-    let to = if act & RESET != 0 { 0 } else if act & LEFT != 0 { (now + n - 1) % n } else { (now + 1) % n };
+    let to = if act & RESET != 0 { 0 } else { (now + 1) % n };
     super::extra::set(s, i, to);
     let value = super::extra::STARTS[i].values[to].0;
     if o == DLSS_ROW {
@@ -636,7 +633,9 @@ fn act_on(s: &mut State, act: u32) {
         s.menu.note = Some(share::start_import(s));
         return;
     }
-    if o == DLSS_ROW || o == PROFILE_ROW {
+    // As the other rows of the classic panel: up and down move, left and
+    // right turn the page, back closes; confirm takes the next value.
+    if (o == DLSS_ROW || o == PROFILE_ROW) && act & (CONFIRM | RESET) != 0 {
         act_on_image_row(s, o, act);
         return;
     }
