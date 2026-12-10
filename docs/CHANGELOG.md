@@ -1,5 +1,12 @@
 # Changelog — branches d'optimisation RTX 5080 (locales)
 
+## 2026-12-10 — Cadence régulière (`LARP_EVEN_PACING`)
+- Rétroportage de `fb0a3f0` (ligne AMD, venant de Zelbrad/VIda-LARP) : une image ne commence jamais plus tôt pour rattraper une image en retard. Opt-in avec `LARP_EVEN_PACING=1`.
+- Adaptation : le conflit dans `frame::wait` est résolu, et `clock_interval()` est ajoutée comme sur la ligne AMD.
+- Motif visé, mesuré au test 20 : une image de 47 à 64 ms suivie d'une image de 19 à 25 ms en scène chargée, à la limite de 30.
+- Tests : build release à 0 avertissement ; `larp-gpu` 456 réussis, 0 échec.
+- **Pas encore mesuré en jeu.**
+
 ## 2026-12-10 — Passage sur v1.3.0 (branche `perf/v1.3.0`)
 - **Base** : tag `v1.3.0` (`f2d29fe`, dernière version stable), conservé sous `baseline/v1.3.0`.
 - **Reportés** :
