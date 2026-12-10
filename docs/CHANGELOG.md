@@ -1,5 +1,13 @@
 # Changelog — branches d'optimisation RTX 5080 (locales)
 
+## 2026-12-10 — Saccades à la visée (#3919) : première cause corrigée
+- **`c8afbdd`** : `mips_send` trouve maintenant ses textures via une table d'adresses, au lieu de parcourir la liste pour chaque opération.
+  - Viser déclenche une rafale de milliers de textures en une image. Le parcours, quadratique, coûtait 25 à 74 ms sur le thread de soumission selon les rapports de #3919.
+  - Cache NONE ; `larp-gpu` : 456 tests réussis.
+- **`7456b4c`** : sonde des verrous des texture events (attente ou tenue ≥ 50 ms).
+- **`LARP_EVEN_PACING`** : testé sans effet (test 21) et coupé dans le lanceur. Nos micro-lags venaient du GPU en retard, pas de départs d'images trop tôt.
+- **Reste ouvert** : `draw::State::heap_buffers`, avec des buffers « committed » créés à la première utilisation (40 à 138 ms pendant une visée selon #3919).
+
 ## 2026-12-10 — Cadence régulière (`LARP_EVEN_PACING`)
 - Rétroportage de `fb0a3f0` (ligne AMD, venant de Zelbrad/VIda-LARP) : une image ne commence jamais plus tôt pour rattraper une image en retard. Opt-in avec `LARP_EVEN_PACING=1`.
 - Adaptation : le conflit dans `frame::wait` est résolu, et `clock_interval()` est ajoutée comme sur la ligne AMD.
