@@ -166,6 +166,13 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
             return None;
         }
     }
+    make(device, kind, len)
+}
+
+/// A new heap of `kind`, installed with its first piece of `len` bytes cut
+/// from it ([`take`] when no heap has room; [`refill_upload`] with the whole
+/// heap). Made with no lock held, installed under it.
+fn make(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usize, u64)> {
     let desc = D3D12_HEAP_DESC {
         SizeInBytes: HEAP,
         Properties: match kind {
@@ -287,6 +294,58 @@ fn prewarm_upload(device: &ID3D12Device) {
             "heaps: spare upload heaps made ahead (LARP_UPLOAD_HEAP_SPARES)"
         );
     });
+}
+
+/// A thread making upload heaps ahead is running ([`refill_upload`]).
+static REFILLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Empty upload heaps in the pool now.
+fn empty_upload_heaps() -> usize {
+    pools()[Kind::Upload as usize].heaps.iter().filter(|h| h.as_ref().is_some_and(Heap::empty)).count()
+}
+
+/// After an upload piece is taken: when fewer empty upload heaps than the
+/// spares ([`spares`]) are left (half of them or fewer), one background thread makes heaps until
+/// there are that many again. Aiming makes the title stream thousands of
+/// textures in a frame (#3919): the spares made ahead ([`prewarm_upload`])
+/// were used up in the burst and the next heaps were made on the thread
+/// landing the mips, 113-658 ms each, a 690 ms frame. Made here, the next
+/// take finds a heap instead. Nothing with one spare.
+fn refill_upload() {
+    let n = spares(Kind::Upload as usize);
+    // Only once half the spares are gone, then back to all of them: a frame's
+    // buffers crossing one heap's edge take and give back a heap every
+    // frame, and refilling at each would make and release one every frame.
+    if n <= 1 || REFILLING.load(Ordering::Relaxed) || empty_upload_heaps() > n / 2 {
+        return;
+    }
+    if REFILLING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("larp-heap-refill".into()).spawn(move || {
+        let started = std::time::Instant::now();
+        let mut made = 0usize;
+        while empty_upload_heaps() < n {
+            let Some(host) = crate::host::host() else { break };
+            let Some((_, number, at)) = make(&host.device, Kind::Upload, HEAP) else { break };
+            put_back(Kind::Upload as usize, number, at, HEAP);
+            made += 1;
+            if made >= 16 {
+                break;
+            }
+        }
+        REFILLING.store(false, Ordering::Release);
+        if made > 0 {
+            tracing::info!(
+                heaps = made,
+                ms = format_args!("{:.1}", started.elapsed().as_secs_f64() * 1e3),
+                "heaps: upload heaps made again in the background (LARP_UPLOAD_HEAP_SPARES)"
+            );
+        }
+    });
+    if spawned.is_err() {
+        REFILLING.store(false, Ordering::Release);
+    }
 }
 
 /// Empty heaps of a kind kept for the next buffers, others released: one,
@@ -433,6 +492,9 @@ pub(crate) fn buffer(
         prewarm_upload(device);
     }
     let (heap, number, at) = take(device, kind, len)?;
+    if kind == Kind::Upload {
+        refill_upload();
+    }
     let desc = D3D12_RESOURCE_DESC {
         Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
         Width: size.max(1),
